@@ -12,7 +12,11 @@ repository/db-migrate/
     ├── 004_enable_rls.sql                row-level security, enforced, owner-only policies
     ├── 005_grant_permissions.sql         privileges; PUBLIC loses access to the schema and to public's CREATE
     ├── 006_create_kitchen_schema_and_ingredients.sql  kitchen_atelier (login, owns its schema directly), kitchen.ingredients (the CIQUAL catalog)
-    └── 007_create_issues_schema.sql      issues_web (no login), issues.reports, RLS: insert your own, admin triage left to Caddy
+    ├── 007_create_issues_schema.sql      issues_web (no login), issues.reports, RLS: insert your own, admin triage left to Caddy
+    ├── 008_grant_kitchen_ingredients.sql kitchen_atelier may read and write kitchen.ingredients and every later kitchen table
+    ├── 009_add_ingredient_classification_and_nutrition.sql  CIQUAL groups, edition and full nutrition on kitchen.ingredients
+    ├── 010_grant_issues_web_to_postgrest.sql  postgrest may act as issues_web
+    └── 011_create_kitchen_products.sql   kitchen.products: store products sold in France (Open Food Facts), trigram search on brand and name
 ```
 
 ## How it runs
