@@ -51,11 +51,6 @@ scrape_configs:
         target_label: pod
 
   - job_name: llama-cpp
-    static_configs:
-      - targets: ["llm:8080"]
-        labels:
-          model: qwen3-8b
-          __metrics_path__: /upstream/qwen3-8b/metrics
     http_sd_configs:
       - url: http://llm-sd:8000/targets
         refresh_interval: 15s

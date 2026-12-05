@@ -312,11 +312,9 @@
 			import health_route postgrest-issues postgrest-issues:3002 /ready
 			import health_route kafka-ui kafka-ui:8080 /actuator/health
 			import health_route prometheus prometheus:9090 /-/ready
-			import health_route kafka-exporter kafka-exporter:9308 /metrics
 			import health_route mongodb-exporter mongodb-exporter:9216 /metrics
 			import health_route loki loki:3100 /ready
 			import health_route tempo tempo:3200 /ready
-			import health_route otel-collector otel-collector:13133 /
 			import health_route alloy alloy:12346 /-/ready
 			handle /api/health/kube-api {
 				rewrite * /readyz
@@ -398,10 +396,6 @@
 
 {$HOMELAB_DOMAIN}:3200 {
 	import signed_in_tool tempo:3200
-}
-
-{$HOMELAB_DOMAIN}:9308 {
-	import signed_in_tool kafka-exporter:9308
 }
 
 {$HOMELAB_DOMAIN}:6274 {

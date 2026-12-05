@@ -7,7 +7,7 @@ ports:
 env:
   OTEL_SERVICE_NAME: myapi-a
   OTEL_RESOURCE_ATTRIBUTES: service.namespace=homelab,deployment.environment=homelab
-  OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
   OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
   OTEL_TRACES_EXPORTER: otlp
   OTEL_METRICS_EXPORTER: otlp

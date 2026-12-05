@@ -108,20 +108,10 @@ releases:
     inherit: [{ template: homelab }]
     labels: { group: observability }
 
-  - name: otel-collector
-    inherit: [{ template: homelab }]
-    labels: { group: observability }
-    needs: [homelab/prometheus, homelab/loki, homelab/tempo]
-
   - name: alloy
     inherit: [{ template: homelab }]
     labels: { group: observability }
-    needs: [homelab/prometheus, homelab/loki]
-
-  - name: kafka-exporter
-    inherit: [{ template: homelab }]
-    labels: { group: observability }
-    needs: [homelab/kafka]
+    needs: [homelab/prometheus, homelab/loki, homelab/tempo, homelab/kafka]
 
   - name: mongodb-exporter
     inherit: [{ template: homelab }]

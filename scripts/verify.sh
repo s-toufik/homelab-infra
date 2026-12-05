@@ -40,6 +40,7 @@ mcp_without_token() {
     --post-data '{"jsonrpc":"2.0","id":1,"method":"tools/list"}' "http://agent-toolbox:8001/mcp${1:-}" 2>&1 || true
 }
 series() { inside "http://prometheus:9090/api/v1/query?query=$(jq -rn --arg q "$1" '$q | @uri')" | jq -r '.data.result | length' 2>/dev/null || echo 0; }
+value() { inside "http://prometheus:9090/api/v1/query?query=$(jq -rn --arg q "$1" '$q | @uri')" | jq -r '.data.result[0].value[1] // empty' 2>/dev/null || true; }
 positive() { [[ "$1" =~ ^[0-9]+$ ]] && (( $1 > 0 )); }
 psql_in() { local database="$1"; shift; k exec -i "$(postgres_primary)" -c postgres -- psql -d "$database" -X -q -tA -v ON_ERROR_STOP=1 "$@"; }
 psql_homelab() { psql_in homelab "$@"; }
@@ -123,25 +124,57 @@ echo "==> message-broker: Kafka, Kafka UI"
 expect "Kafka answers" k exec kafka-0 -- /opt/kafka/bin/kafka-broker-api-versions.sh --bootstrap-server localhost:9092
 expect "Kafka UI is up" contains "$(inside http://kafka-ui:8080/actuator/health)" '"UP"'
 
-echo "==> observability: Prometheus, Loki, Tempo, OTel Collector, Alloy, Grafana"
+echo "==> observability: Prometheus, Loki, Tempo, Alloy, Grafana"
 targets="$(inside http://prometheus:9090/api/v1/targets)"
 down="$(jq -r '[.data.activeTargets[] | select(.health != "up") | .labels.job] | unique | join(" ")' <<<"$targets" 2>/dev/null || echo "?")"
 expect "every Prometheus target is up${down:+ (down: $down)}" equals "$down" ""
 jobs="$(jq -r '[.data.activeTargets[].labels.job] | unique | join(" ")' <<<"$targets" 2>/dev/null || true)"
-for job in prometheus postgres postgrest loki tempo otel-collector alloy grafana kafka-exporter mongodb-exporter llama-cpp; do
+for job in prometheus postgres postgrest loki tempo alloy grafana mongodb-exporter llama-cpp; do
   expect "Prometheus scrapes $job" contains " $jobs " " $job "
 done
+twice="$(jq -r '[.data.activeTargets[].scrapeUrl] | group_by(.) | map(select(length > 1) | .[0]) | join(" ")' <<<"$targets" 2>/dev/null || echo "?")"
+expect "Prometheus scrapes each endpoint once${twice:+ (twice: $twice)}" equals "$twice" ""
 expect "Alloy sends the server's metrics" positive "$(series node_memory_MemTotal_bytes)"
 expect "Alloy sends the server's network traffic (its own network, not a pod's)" \
   positive "$(series 'node_network_receive_bytes_total{device=~"en.*|wl.*|eth.*"}')"
 expect "Alloy sends every container's metrics" \
   positive "$(series 'container_memory_working_set_bytes{namespace="homelab", container="caddy"}')"
+expect "Alloy sends Kafka's metrics" positive "$(series 'up{job="kafka"} == 1 and on() kafka_brokers > 0')"
+expect "the server's and Kafka's metrics arrive once (no duplicate series)" \
+  equals "$(series 'count(node_memory_MemTotal_bytes) > 1 or count by (topic, partition) (kafka_topic_partition_current_offset) > 1')" "0"
+otlp_pods="$(k exec deploy/caddy -c caddy -- wget -S -q -O /dev/null --header 'Content-Type: application/json' \
+  --post-data '{}' http://alloy:4318/v1/logs 2>&1 || true)"
+expect "Alloy takes OTLP from the pods (alloy:4318)" contains "$otlp_pods" " 200 "
+expect "Alloy takes OTLP from the tailnet (${address}:4318)" \
+  equals "$(http_status -H 'Content-Type: application/json' -d '{}' "http://${address}:4318/v1/logs")" "200"
 logs="$(inside "http://loki:3100/loki/api/v1/query?query=$(jq -rn '"sum(count_over_time({namespace=\"homelab\"}[10m]))" | @uri')" |
   jq -r '.data.result[0].value[1] // 0' 2>/dev/null || echo 0)"
 expect "Loki receives the pods' logs ($logs lines in 10 minutes)" positive "${logs%%.*}"
 expect "Tempo is ready" equals "$(inside http://tempo:3200/ready)" "ready"
-expect "the OTel Collector is up" contains "$(inside http://otel-collector:13133/)" "Server available"
 expect "Grafana is up" contains "$(inside http://grafana:3000/api/health)" '"database": "ok"'
+
+echo "==> storage: every volume persistent, retention applied"
+expect "the data volumes are bound (Prometheus, Loki, Tempo, Alloy, Grafana)" \
+  k wait --for=jsonpath='{.status.phase}'=Bound --timeout=10s \
+  pvc/data-data-prometheus-0 pvc/data-data-loki-0 pvc/data-data-tempo-0 pvc/alloy-data pvc/grafana-data
+expect "Prometheus has a time and a size limit" \
+  positive "$(series 'prometheus_tsdb_retention_limit_seconds > 0 and prometheus_tsdb_retention_limit_bytes > 0')"
+expect "Prometheus drops data past its time limit (oldest sample)" \
+  positive "$(series 'time() - prometheus_tsdb_lowest_timestamp / 1000 < prometheus_tsdb_retention_limit_seconds * 1.1 + 86400')"
+expect "Prometheus stays under its size limit" \
+  positive "$(series 'prometheus_tsdb_storage_blocks_bytes < prometheus_tsdb_retention_limit_bytes')"
+loki_retention="$(value 'max(loki_compactor_apply_retention_last_successful_run_timestamp_seconds) > 0')"
+if [[ -z "$loki_retention" ]]; then
+  note "Loki's compactor hasn't applied its retention yet (every 10 minutes once started)"
+else
+  expect "Loki's compactor applied its retention less than an hour ago" \
+    test "$(( $(date +%s) - ${loki_retention%%.*} ))" -lt 3600
+fi
+if [[ "$(value 'sum(tempodb_retention_duration_seconds_count) > 0')" == "" ]]; then
+  note "Tempo hasn't applied its retention yet (every few minutes once started)"
+else
+  expect "Tempo applies its retention without errors" equals "$(value 'sum(tempodb_retention_errors_total)')" "0"
+fi
 
 echo "==> gateway: Caddy, Keycloak, oauth2-proxy"
 expect "HTTPS answers with a trusted certificate ($site)" \
@@ -160,7 +193,7 @@ done
 expect "kube-api reaches the Kubernetes API" equals "$(inside http://kube-api:8001/readyz)" "ok"
 expect "only Caddy and Headlamp reach kube-api" not can_reach agent-supervisor kube-api 8001
 expect "Headlamp answers" contains "$(inside http://headlamp:4466/)" "Headlamp"
-for port in 9090 8080 12345 3100 3200 9308 6274 4466 8100; do
+for port in 9090 8080 12345 3100 3200 6274 4466 8100; do
   expect "port $port sends signed-out visitors to the sign-in page" \
     contains "$(redirect_to "https://${domain}:${port}/")" "$site/oauth2/sign_in"
 done

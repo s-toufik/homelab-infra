@@ -29,8 +29,7 @@ Browser ── HTTPS ──► caddy ── "signed in?" ──► oauth2-proxy 
   :8443                     keycloak        (sign-in pages; /admin blocked)
   :3000                     grafana         (its own Keycloak sign-in)
   :9090                     prometheus      (signed in; /-/quit and /-/reload blocked)
-  :8080 :12345 :3100 :3200 :9308
-                            kafka-ui, alloy, loki, tempo, kafka-exporter (signed in)
+  :8080 :12345 :3100 :3200   kafka-ui, alloy, loki, tempo (signed in)
   :8090                     llm             (signed in, or `Authorization: Bearer <LLM_GATEWAY_API_KEY>`)
   :6274                     mcp-inspector   (signed in; Host rewritten to mcp-inspector:6274) ─► agent-toolbox
   :4466                     headlamp        (signed in, admin only) ─► kube-api ─► Kubernetes API

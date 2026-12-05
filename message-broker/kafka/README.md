@@ -18,3 +18,16 @@ make groups                        # consumer groups and their lag
 ```
 
 Browse it in [Kafka UI](../kafka-ui/README.md) at `https://<domain>:8080`.
+
+## Metrics
+
+Alloy collects Kafka's topic and consumer-group metrics (`job="kafka"`) and sends them to Prometheus:
+
+| Metric | Meaning |
+|--------|---------|
+| `kafka_topic_partition_current_offset` | latest offset per partition (rate = messages in/s) |
+| `kafka_consumergroup_lag` | lag per group / topic / partition |
+| `kafka_consumergroup_current_offset` | committed offset per group |
+| `kafka_brokers` | number of brokers seen |
+
+If they stop after a Kafka upgrade with a protocol/version error, adjust `kafka_version` in [`observability/alloy/config.alloy`](../../observability/alloy/config.alloy).

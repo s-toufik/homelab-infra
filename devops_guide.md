@@ -657,10 +657,10 @@ Every 2 hours; results in Grafana's **Server Health** dashboard (Download & Uplo
    ```bash
    sudo tee /usr/local/bin/internet-speedtest >/dev/null <<'EOF'
    #!/usr/bin/env bash
-   # internet-speedtest — measure internet speed, log it to a CSV and send it to the OTel Collector
+   # internet-speedtest — measure internet speed, log it to a CSV and send it to Alloy (OTLP)
    set -euo pipefail
 
-   OTLP_URL="http://<tailscale-ip>:4318/v1/metrics"   # the OTel Collector
+   OTLP_URL="http://<tailscale-ip>:4318/v1/metrics"   # Alloy's OTLP receiver
    CSV=/var/log/internet-speedtest.csv
    SPEEDTEST=${SPEEDTEST:-/snap/bin/speedtest}
 
@@ -1353,7 +1353,7 @@ Each agent offers the homelab's models (`http://llm:8080/v1`, set in `apps/agent
 
 **A connection to or from agent-toolbox or the MCP Inspector times out**
 1. Their NetworkPolicy allows only what they need: `kubectl -n homelab get networkpolicy <release> -o yaml`.
-2. Expected: agent-toolbox ← the agents (label `homelab.io/role: agent`), MCP Inspector, Caddy, tailnet devices; agent-toolbox → DNS, OTel Collector, internet. MCP Inspector ← Caddy; → DNS, agent-toolbox, internet.
+2. Expected: agent-toolbox ← the agents (label `homelab.io/role: agent`), MCP Inspector, Caddy, tailnet devices; agent-toolbox → DNS, Alloy (OTLP), internet. MCP Inspector ← Caddy; → DNS, agent-toolbox, internet.
 3. A new caller or target: add it in `apps/agent-toolbox/values.yaml.gotmpl` or `llm/mcp-inspector/values.yaml.gotmpl`, then `make apply R=<release>`.
 
 **A Prometheus target is down** (`make verify`, `make targets`)

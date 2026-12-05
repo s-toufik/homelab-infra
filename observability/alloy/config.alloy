@@ -60,6 +60,27 @@ prometheus.relabel "instance" {
   }
 }
 
+prometheus.exporter.kafka "default" {
+  kafka_uris          = ["kafka:9092"]
+  kafka_version       = "3.6.0"
+  topics_filter_regex = "^[^_].*"
+}
+
+discovery.relabel "kafka" {
+  targets = prometheus.exporter.kafka.default.targets
+
+  rule {
+    target_label = "job"
+    replacement  = "kafka"
+  }
+}
+
+prometheus.scrape "kafka" {
+  targets         = discovery.relabel.kafka.output
+  scrape_interval = "15s"
+  forward_to      = [prometheus.remote_write.default.receiver]
+}
+
 prometheus.remote_write "default" {
   endpoint {
     url = "http://prometheus:9090/api/v1/write"
@@ -120,5 +141,98 @@ loki.write "default" {
   }
   external_labels = {
     host = constants.hostname,
+  }
+}
+
+otelcol.receiver.otlp "cluster" {
+  grpc {
+    endpoint = "10.250.0.1:4317"
+  }
+  http {
+    endpoint = "10.250.0.1:4318"
+  }
+  output {
+    traces  = [otelcol.processor.memory_limiter.default.input]
+    metrics = [otelcol.processor.memory_limiter.default.input]
+    logs    = [otelcol.processor.memory_limiter.default.input]
+  }
+}
+
+otelcol.receiver.otlp "tailnet" {
+  grpc {
+    endpoint = sys.env("TAILNET_IP") + ":4317"
+  }
+  http {
+    endpoint = sys.env("TAILNET_IP") + ":4318"
+  }
+  output {
+    traces  = [otelcol.processor.memory_limiter.default.input]
+    metrics = [otelcol.processor.memory_limiter.default.input]
+    logs    = [otelcol.processor.memory_limiter.default.input]
+  }
+}
+
+otelcol.processor.memory_limiter "default" {
+  check_interval         = "1s"
+  limit_percentage       = 80
+  spike_limit_percentage = 20
+  output {
+    traces  = [otelcol.processor.transform.environment.input]
+    metrics = [otelcol.processor.transform.environment.input]
+    logs    = [otelcol.processor.transform.environment.input]
+  }
+}
+
+otelcol.processor.transform "environment" {
+  error_mode = "ignore"
+
+  trace_statements {
+    context    = "resource"
+    statements = [`set(attributes["deployment.environment"], "homelab") where attributes["deployment.environment"] == nil`]
+  }
+  metric_statements {
+    context    = "resource"
+    statements = [`set(attributes["deployment.environment"], "homelab") where attributes["deployment.environment"] == nil`]
+  }
+  log_statements {
+    context    = "resource"
+    statements = [`set(attributes["deployment.environment"], "homelab") where attributes["deployment.environment"] == nil`]
+  }
+
+  output {
+    traces  = [otelcol.processor.batch.default.input]
+    metrics = [otelcol.processor.batch.default.input]
+    logs    = [otelcol.processor.batch.default.input]
+  }
+}
+
+otelcol.processor.batch "default" {
+  send_batch_size = 8192
+  timeout         = "5s"
+  output {
+    traces  = [otelcol.exporter.otlp.tempo.input]
+    metrics = [otelcol.exporter.otlphttp.prometheus.input]
+    logs    = [otelcol.exporter.otlphttp.loki.input]
+  }
+}
+
+otelcol.exporter.otlp "tempo" {
+  client {
+    endpoint = "tempo:4317"
+    tls {
+      insecure = true
+    }
+  }
+}
+
+otelcol.exporter.otlphttp "prometheus" {
+  client {
+    endpoint = "http://prometheus:9090/api/v1/otlp"
+  }
+}
+
+otelcol.exporter.otlphttp "loki" {
+  client {
+    endpoint = "http://loki:3100/otlp"
   }
 }

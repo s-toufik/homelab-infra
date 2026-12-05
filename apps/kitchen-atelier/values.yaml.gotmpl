@@ -15,7 +15,7 @@ networkPolicy:
         - podSelector: { matchLabels: { app.kubernetes.io/name: mongodb } }
       ports: [{ protocol: TCP, port: 27017 }]
     - to:
-        - podSelector: { matchLabels: { app.kubernetes.io/name: otel-collector } }
+        - ipBlock: { cidr: 10.250.0.1/32 }
       ports: [{ protocol: TCP, port: 4317 }, { protocol: TCP, port: 4318 }]
     - to:
         - ipBlock:

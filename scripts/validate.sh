@@ -124,9 +124,6 @@ check_config "observability/prometheus/prometheus.yml (promtool)" "prom/promethe
   observability/prometheus/prometheus.yml /bin/promtool check config /check/prometheus.yml
 check_config "observability/loki/config.yml (loki -verify-config)" "grafana/loki:$(tag loki)" \
   observability/loki/config.yml /usr/bin/loki -config.file=/check/config.yml -verify-config
-check_config "observability/otel-collector/config.yml (otelcol validate)" \
-  "otel/opentelemetry-collector-contrib:$(tag otelCollector)" \
-  observability/otel-collector/config.yml /otelcol-contrib validate --config=/check/config.yml
 check_config "observability/alloy/config.alloy (alloy fmt)" "grafana/alloy:$(tag alloy)" \
   observability/alloy/config.alloy /bin/alloy fmt /check/config.alloy
 

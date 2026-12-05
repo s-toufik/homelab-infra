@@ -2,7 +2,7 @@
 
 > A template, not part of the running homelab: copy it to start a new API.
 
-A minimal FastAPI service, packaged and released the same way as the real Python APIs of the homelab (`agent-toolbox`, `agent-runtime`): a `pyproject.toml` + `src/` layout built with `uv`, a multi-stage Dockerfile that copies only the resulting `.venv` into a slim, non-root image, and a `devops/helm/values.yml` that says how it runs on the server. It is auto-instrumented with `opentelemetry-instrument`: **traces, metrics and logs** go over OTLP/HTTP to `otel-collector:4318`.
+A minimal FastAPI service, packaged and released the same way as the real Python APIs of the homelab (`agent-toolbox`, `agent-runtime`): a `pyproject.toml` + `src/` layout built with `uv`, a multi-stage Dockerfile that copies only the resulting `.venv` into a slim, non-root image, and a `devops/helm/values.yml` that says how it runs on the server. It is auto-instrumented with `opentelemetry-instrument`: **traces, metrics and logs** go over OTLP/HTTP to Alloy, `alloy:4318`.
 
 | Endpoint | Behaviour |
 |----------|-----------|

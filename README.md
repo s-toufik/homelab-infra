@@ -16,7 +16,7 @@ A complete platform for one home server, on Kubernetes: HTTPS and one sign-in in
   Your apps ─────────────┼─► REPOSITORY        PostgreSQL · MongoDB · PostgREST · backups   │
                          ├─► MESSAGE BROKER    Kafka                                        │
                          ├─► LLM               LLM server (OpenAI-compatible API)           │
-                         └─► OBSERVABILITY     OTel Collector ──► Prometheus · Loki · Tempo │
+                         └─► OBSERVABILITY     Alloy ──► Prometheus · Loki · Tempo          │
                          │                                     └──► Grafana                 │
                          └──────────────────────────────────────────────────────────────────┘
 ```
@@ -36,8 +36,8 @@ Each group is a folder and a label of the release train ([`helmfile.yaml.gotmpl`
 | **[message-broker/](message-broker)** | [Kafka](message-broker/kafka/README.md) | Event streaming (KRaft, single node) |
 | | [Kafka UI](message-broker/kafka-ui/README.md) | Browse topics, messages and consumer groups |
 | **[observability/](observability)** | Prometheus · Loki · Tempo | Metrics, log and trace storage |
-| | OTel Collector · Alloy | Receive your apps' OTLP; collect the server's and every container's metrics and every pod's logs |
-| | [kafka-exporter](observability/kafka-exporter/README.md) · [mongodb-exporter](observability/mongodb-exporter/README.md) | Kafka and MongoDB metrics |
+| | Alloy | Receives your apps' OTLP (traces, metrics, logs); collects the server's, every container's and [Kafka's](message-broker/kafka/README.md#metrics) metrics and every pod's logs |
+| | [mongodb-exporter](observability/mongodb-exporter/README.md) | MongoDB metrics |
 | | Grafana | Dashboards, log search and traces, all linked |
 | **[gateway/](gateway)** | [Caddy](gateway/caddy/README.md) | HTTPS with a Tailscale certificate, one entry point for every web tool and API |
 | | [Keycloak](gateway/keycloak/README.md) | Accounts and the sign-in page: Argon2id password hashes, 90-day passwords, lockout; managed from the terminal only |
@@ -89,8 +89,8 @@ SIGN-IN — every browser request
                        ├─ :6274  ─► mcp-inspector ─► agent-toolbox
                        ├─ :4466  ─► headlamp ─► kube-api  (admin only)
                        ├─ :8100  ─► agent-supervisor  (its API and /docs over HTTPS)
-                       └─ :9090 :8080 :12345 :8090 :3100 :3200 :9308
-                                 ─► prometheus · kafka-ui · alloy · llm · loki · tempo · kafka-exporter
+                       └─ :9090 :8080 :12345 :8090 :3100 :3200
+                                 ─► prometheus · kafka-ui · alloy · llm · loki · tempo
 
 DATA
 
@@ -111,7 +111,7 @@ AGENT — tailnet devices, homelab-ui and the MCP Inspector
   tailnet device ─► <tailscale-ip>:8001 ─► agent-toolbox /mcp
   ┌─ NetworkPolicy ──────────────────────────────────────────────────────────────┐
   │  agent-toolbox  ◄── the agents · MCP Inspector · Caddy · tailnet devices     │
-  │                 ──► DNS · OTel Collector · the internet                      │
+  │                 ──► DNS · Alloy (OTLP) · the internet                        │
   │  MCP Inspector  ◄── Caddy        ──► DNS · agent-toolbox · the internet      │
   └──────────────────────────────────────────────────────────────────────────────┘
   agent-toolbox runs the code the agent writes: it never reaches a database, Kafka, the LLM, the
@@ -119,13 +119,15 @@ AGENT — tailnet devices, homelab-ui and the MCP Inspector
 
 TELEMETRY
 
-  your apps, the agents, agent-toolbox ─ OTLP ─► otel-collector ─┬─ traces ─► Tempo ─ span metrics ─► Prometheus
-                                                                    ├─ metrics ► Prometheus
-                                                                    └─ logs ───► Loki
-  Alloy ─┬─ the server's metrics (its /proc, /sys, network) ─► Prometheus
+  Alloy ─┬─ OTLP from your apps, the agents, agent-toolbox ─┬─ traces ─► Tempo ─ span metrics ─► Prometheus
+         │                                                  ├─ metrics ► Prometheus
+         │                                                  └─ logs ───► Loki
+         ├─ the server's metrics (its /proc, /sys, network) ─► Prometheus
          ├─ every container's metrics (the kubelet's cAdvisor) ─► Prometheus
-         └─ every pod's logs ─► Loki
+         ├─ Kafka's topics and consumer groups ─► Prometheus
+         └─ every pod's logs ─► Loki   (not pods annotated homelab.io/logs: otlp: theirs come over OTLP)
   Prometheus scrapes every pod annotated prometheus.io/scrape (the charts' metrics:) · llm, per loaded model
+  Each source is collected once: by Alloy or by Prometheus, never both.
   Grafana ─► Prometheus · Loki · Tempo   (log line ↔ trace ↔ metrics, linked by trace_id and exemplars)
 ```
 
@@ -151,7 +153,6 @@ Every web tool is on `https://<HOMELAB_DOMAIN>:<port>` behind one sign-in (`HOME
 | Alloy pipelines | `https://<HOMELAB_DOMAIN>:12345` · `/graph` |
 | LLM playground and API | `https://<HOMELAB_DOMAIN>:8090/ui` · `/v1` (also with `Authorization: Bearer <key>`, Secret `llm-gateway`) |
 | Loki / Tempo APIs | `https://<HOMELAB_DOMAIN>:3100/ready` · `:3200/ready` |
-| kafka-exporter | `https://<HOMELAB_DOMAIN>:9308/metrics` |
 | MCP Inspector (agent-toolbox's tools) | `https://<HOMELAB_DOMAIN>:6274` |
 | Agent API docs (signed in) | `https://<HOMELAB_DOMAIN>:8100/docs` |
 | Headlamp, the Kubernetes dashboard (admins) | `https://<HOMELAB_DOMAIN>:4466` |
@@ -164,7 +165,7 @@ Every web tool is on `https://<HOMELAB_DOMAIN>:<port>` behind one sign-in (`HOME
 | MongoDB | `mongodb://<user>:<password>@mongodb:27017/?authSource=admin` | same with `<HOMELAB_DOMAIN>:27017` ([Compass, mongosh](Q&A.md#how-do-i-connect-to-mongodb)) |
 | Kafka | `kafka:9092` | `<HOMELAB_DOMAIN>:9094` |
 | LLM (OpenAI-compatible) | `http://llm:8080/v1` | `https://<HOMELAB_DOMAIN>:8090/v1` + API key |
-| OTLP gRPC / HTTP | `otel-collector:4317` / `http://otel-collector:4318` | `<HOMELAB_DOMAIN>:4317` / `:4318` |
+| OTLP gRPC / HTTP (Alloy) | `alloy:4317` / `http://alloy:4318` | `<HOMELAB_DOMAIN>:4317` / `:4318` |
 | Agent API | `http://agent-<name>:8000` (the supervisor: `agent-supervisor`) | `http://<HOMELAB_DOMAIN>:8000` (the supervisor) |
 | Agent tools (MCP, streamable HTTP) | `http://agent-toolbox:8001/mcp` | `http://<HOMELAB_DOMAIN>:8001/mcp` |
 
@@ -204,8 +205,8 @@ homelab-infra/
 │   one folder per release: <group>/<release>/values.yaml.gotmpl + the files it reads
 ├── repository/            postgres · db-migrate (migrations/) · postgrest · mongodb · backups
 ├── message-broker/        kafka · kafka-ui
-├── observability/         prometheus · loki · tempo · otel-collector · alloy
-│                          kafka-exporter · mongodb-exporter · grafana (provisioning/, dashboards/)
+├── observability/         prometheus · loki · tempo · alloy · mongodb-exporter
+│                          grafana (provisioning/, dashboards/)
 ├── gateway/               caddy (Caddyfile) · keycloak (sync.sh: the realm as code) · oauth2-proxy · kube-api · headlamp
 ├── llm/                   llm (config.yml: the models) · llm-sd · mcp-inspector · grafana-mcp · mongodb-mcp · postgres-mcp
 ├── apps/                  yours: homelab-ui · agent-<name> (one per agent) · agent-toolbox (this server's additions only)
@@ -286,10 +287,11 @@ Sized for one machine with 16 threads and 32 GiB RAM. Memory limits:
 | Prometheus, Loki, Tempo, MongoDB | 3 GiB each |
 | Kafka | 2 GiB |
 | Keycloak | 1 GiB |
-| Kafka UI, Grafana, Alloy | 768 MiB each |
-| OTel Collector, each agent (eight), agent-toolbox, backups | 512 MiB each |
+| Alloy | 1 GiB |
+| Kafka UI, Grafana | 768 MiB each |
+| each agent (eight), agent-toolbox, backups | 512 MiB each |
 | Caddy, MCP Inspector | 256 MiB each |
-| homelab-ui, kafka-exporter, PostgREST, oauth2-proxy, kube-api | 128 MiB each |
+| homelab-ui, PostgREST, oauth2-proxy, kube-api | 128 MiB each |
 | Headlamp | 256 MiB |
 | mongodb-exporter, llm-sd, db-migrate | 64 MiB each |
 | grafana-mcp | 128 MiB |
@@ -297,8 +299,8 @@ Sized for one machine with 16 threads and 32 GiB RAM. Memory limits:
 
 | Data | Kept for |
 |---|---|
-| Metrics (Prometheus) | 30 days or 50 GB |
-| Logs (Loki) | 30 days |
+| Metrics (Prometheus) | 30 days or 50 GB, whichever comes first |
+| Logs (Loki) | 30 days (its compactor deletes older logs every 10 minutes) |
 | Traces (Tempo) | 7 days |
 | Kafka messages | 7 days, 10 GiB per partition |
 | Backups | 14 days |
