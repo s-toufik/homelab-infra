@@ -30,7 +30,7 @@ images:
   python: 3.13-alpine
 
 apps:
-  homelabUi: 2.8.2
-  agentToolbox: 1.3.3
-  agentRuntime: 2.4.5
-  kitchenAtelier: 0.3.6
+  homelabUi: 2.9.0
+  agentToolbox: 1.3.4
+  agentRuntime: 2.4.6
+  kitchenAtelier: 0.4.0
