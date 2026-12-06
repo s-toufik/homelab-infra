@@ -16,7 +16,8 @@ repository/db-migrate/
     ├── 008_grant_kitchen_ingredients.sql kitchen_atelier may read and write kitchen.ingredients and every later kitchen table
     ├── 009_add_ingredient_classification_and_nutrition.sql  CIQUAL groups, edition and full nutrition on kitchen.ingredients
     ├── 010_grant_issues_web_to_postgrest.sql  postgrest may act as issues_web
-    └── 011_create_kitchen_products.sql   kitchen.products: store products sold in France (Open Food Facts), trigram search on brand and name
+    ├── 011_create_kitchen_products.sql   kitchen.products: store products sold in France (Open Food Facts), trigram search on brand and name
+    └── 012_index_kitchen_products_by_popularity.sql  kitchen.products paged most scanned first, without a query
 ```
 
 ## How it runs
