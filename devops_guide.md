@@ -1240,6 +1240,12 @@ Each agent offers the homelab's models (`http://llm:8080/v1`, set in `apps/agent
 1. `mcp.grafana.categories` in `environments/default.yaml` (comma-separated: `search`, `datasource`, `dashboard`, `prometheus`, `loki`, `alerting`, `navigation`, …).
 2. `make apply R=grafana-mcp` — raw: `helmfile -l name=grafana-mcp apply`. Within a minute the toolbox and the agent follow.
 
+**Give grafana-mcp a new token** (its tools answer `401`, e.g. after Grafana lost its volume)
+1. In Grafana (`https://<HOMELAB_DOMAIN>:3000`, as admin): **Administration → Users and access → Service accounts**. Open `mcp`, or **Add service account** `mcp` with role **Viewer** if it's gone → **Add service account token** → copy it.
+2. `make secret-set SECRET=grafana-mcp KEY=token` — raw: `./scripts/secrets.sh set grafana-mcp token`. Paste the token twice.
+3. `make restart R=grafana-mcp` — raw: `kubectl -n homelab rollout restart deploy/grafana-mcp`. The pod starts with the new token.
+4. Ask the observation agent for the dashboards: it lists them, with no `[GET /search][401]`.
+
 **Rotate the MCP passwords**
 - `make secret-rotate SECRET=pg-role-mcp KEY=password` (PostgreSQL applies it itself).
 - `make secret-rotate SECRET=pg-role-agent-runtime KEY=password` (PostgreSQL applies it, and every agent restarts with it).
@@ -1350,6 +1356,9 @@ Each agent offers the homelab's models (`http://llm:8080/v1`, set in `apps/agent
 
 **agent-toolbox or the MCP Inspector answers `403` / `Invalid Host header`**
 - The address isn't one it accepts: use `http://<HOMELAB_DOMAIN>:8001/mcp` or `http://<tailscale-ip>:8001/mcp`, or add the name to `TOOLBOX_EXTRA_ALLOWED_HOSTS` (agent-toolbox's `devops/helm/values.yml`, then a release).
+
+**Grafana's MCP tools answer `401` / `searchUnauthorized`**
+- Grafana no longer knows the token in the Secret `grafana-mcp`: its service account lived in Grafana's volume. Follow **Give grafana-mcp a new token**.
 
 **A connection to or from agent-toolbox or the MCP Inspector times out**
 1. Their NetworkPolicy allows only what they need: `kubectl -n homelab get networkpolicy <release> -o yaml`.
