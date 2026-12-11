@@ -81,7 +81,7 @@ rm -f "$rendered" "$rendered.workloads"
 echo "==> Configs"
 tag() { awk -v name="$1" '$1 == name ":" { print $2 }' environments/versions.yaml; }
 if k run "caddy-validate-$$" --rm -i --quiet --restart=Never --image="caddy:$(tag caddy)" \
-  --env="HOMELAB_DOMAIN=$domain" --env=TASKER_GATEWAY_SECRET=placeholder --env=LLM_GATEWAY_API_KEY=placeholder \
+  --env="HOMELAB_DOMAIN=$domain" --env=TASKER_GATEWAY_SECRET=placeholder --env=NOTIFICATION_GATEWAY_SECRET=placeholder --env=LLM_GATEWAY_API_KEY=placeholder \
   --command -- sh -c 'cat >/tmp/Caddyfile && caddy validate --config /tmp/Caddyfile --adapter caddyfile' \
   <gateway/caddy/Caddyfile >/dev/null 2>"${TMPDIR:-/tmp}/caddy-validate.log"; then
   ok "gateway/caddy/Caddyfile (caddy validate)"
