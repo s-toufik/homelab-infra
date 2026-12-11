@@ -16,14 +16,12 @@ resources:
   limits: { memory: 4Gi }
 
 roles:
-  - name: tasker_web
-    login: false
   - name: issues_web
     login: false
   - name: postgrest
     login: true
     inherit: false
-    inRoles: [tasker_web, issues_web]
+    inRoles: [issues_web]
     passwordSecret: { name: pg-role-postgrest }
   - name: keycloak
     login: true
@@ -38,6 +36,12 @@ roles:
   - name: kitchen_atelier
     login: true
     passwordSecret: { name: pg-role-kitchen-atelier }
+  - name: tasker_service
+    login: true
+    passwordSecret: { name: pg-role-tasker-service }
+  - name: notification_service
+    login: true
+    passwordSecret: { name: pg-role-notification-service }
 
 databases:
   - name: keycloak

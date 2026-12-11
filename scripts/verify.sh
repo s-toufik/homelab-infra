@@ -68,9 +68,9 @@ expect "PostgreSQL is Ready" \
 expect "its roles match their declaration" \
   equals "$(k get clusters.postgresql.cnpg.io postgres -o jsonpath='{.status.managedRolesStatus.cannotReconcile}' 2>/dev/null)" ""
 roles="$(psql_homelab -c "SELECT string_agg(rolname || ':' || rolcanlogin::int || rolsuper::int || rolbypassrls::int, ' ' ORDER BY rolname)
-  FROM pg_roles WHERE rolname IN ('agent_runtime', 'keycloak', 'postgrest', 'tasker_web')" 2>/dev/null || true)"
-expect "agent_runtime, keycloak and postgrest log in without superuser rights, tasker_web cannot log in" \
-  equals "$roles" "agent_runtime:100 keycloak:100 postgrest:100 tasker_web:000"
+  FROM pg_roles WHERE rolname IN ('agent_runtime', 'keycloak', 'notification_service', 'postgrest', 'tasker_service')" 2>/dev/null || true)"
+expect "agent_runtime, keycloak, notification_service, postgrest and tasker_service log in without superuser rights" \
+  equals "$roles" "agent_runtime:100 keycloak:100 notification_service:100 postgrest:100 tasker_service:100"
 for database in keycloak agent-runtime; do
   expect "the ${database} database exists" \
     equals "$(k get databases.postgresql.cnpg.io "postgres-${database}" -o jsonpath='{.status.applied}' 2>/dev/null)" "true"
@@ -78,33 +78,6 @@ done
 files="$(ls repository/db-migrate/migrations/*.sql | wc -l | tr -d ' ')"
 applied="$(psql_homelab -c 'SELECT count(*) FROM public.schema_migrations' 2>/dev/null || true)"
 expect "every migration is applied ($applied of $files)" equals "$applied" "$files"
-rls="$(psql_homelab 2>&1 <<'SQL' || true
-BEGIN;
-SET LOCAL ROLE tasker_web;
-SELECT set_config('request.headers', '{"remote-user":"verify-alice"}', true) \g /dev/null
-INSERT INTO tasker.workflows (id, name) VALUES (gen_random_uuid(), 'verify-rls');
-SELECT 'alice=' || count(*) FROM tasker.workflows WHERE name = 'verify-rls';
-SELECT set_config('request.headers', '{"remote-user":"verify-bob"}', true) \g /dev/null
-SELECT 'bob=' || count(*) FROM tasker.workflows WHERE name = 'verify-rls';
-DO $$
-BEGIN
-    INSERT INTO tasker.workflows (id, owner, name) VALUES (gen_random_uuid(), 'verify-alice', 'verify-forged');
-    RAISE NOTICE 'forged=allowed';
-EXCEPTION WHEN insufficient_privilege THEN
-    RAISE NOTICE 'forged=blocked';
-END
-$$;
-ROLLBACK;
-SQL
-)"
-expect "Tasker: a user sees their own workflows" contains "$rls" "alice=1"
-expect "Tasker: a user cannot see another user's workflows" contains "$rls" "bob=0"
-expect "Tasker: a user cannot write a workflow in another user's name" contains "$rls" "forged=blocked"
-no_secret="$(k exec deploy/caddy -c caddy -- wget -S -q -O /dev/null http://postgrest:3000/workflows 2>&1 || true)"
-expect "PostgREST refuses requests that skip the gateway (403)" contains "$no_secret" " 403 "
-no_user="$(k exec deploy/caddy -c caddy -- sh -c \
-  'wget -S -q -O /dev/null --header "X-Gateway-Secret: $TASKER_GATEWAY_SECRET" http://postgrest:3000/workflows' 2>&1 || true)"
-expect "PostgREST refuses gateway requests without a signed-in user (401)" contains "$no_user" " 401 "
 expect "MongoDB answers" \
   equals "$(k exec mongodb-0 -- mongosh --quiet --eval "db.adminCommand('ping').ok" 2>/dev/null || true)" "1"
 mongo_image="$(k get statefulset mongodb -o jsonpath='{.spec.template.spec.containers[0].image}' 2>/dev/null || true)"
@@ -184,7 +157,7 @@ bindings="$(kubectl get pods -A -o json | jq -r '.items[] | select(.spec.hostNet
 others="$(grep -v "^${address}:" <<<"$bindings" | paste -sd ' ' - || true)"
 expect "every published port listens on the Tailscale address ${address} only${others:+ (also: $others)}" equals "$others" ""
 expect "signed out, the APIs answer 401: health" equals "$(http_status "$site/api/health/caddy")" "401"
-expect "signed out, the APIs answer 401: Tasker" equals "$(http_status "$site/api/tasker/workflows")" "401"
+expect "signed out, the APIs answer 401: Tasker" equals "$(http_status "$site/api/tasker/v1/workflows")" "401"
 expect "signed out, the APIs answer 401: agent" equals "$(http_status "$site/api/agent/v1/models")" "401"
 for api in prometheus/api/v1/targets loki/loki/api/v1/labels tempo/api/search/tags alloy/api/v0/web/components \
   kafka/api/clusters llm/running toolbox/mcp account/ kube/api/v1/namespaces; do
@@ -237,9 +210,28 @@ expect "llm-sd lists the loaded models for Prometheus" contains "$(inside http:/
 expect "the MCP Inspector reaches agent-toolbox" node_can_reach mcp-inspector agent-toolbox 8001
 expect "the MCP Inspector can't reach PostgreSQL" not node_can_reach mcp-inspector postgres-rw 5432
 
-echo "==> apps: homelab-ui, the agents, agent-toolbox"
+echo "==> apps: homelab-ui, Tasker, notifications, the agents, agent-toolbox"
 expect "homelab-ui answers behind the gateway" contains "$(inside http://homelab-ui:8080/)" "<app-root"
 expect "homelab-ui sends signed-out visitors to the sign-in page" contains "$(redirect_to "$site/")" "/oauth2/sign_in"
+without_secret() { k exec deploy/caddy -c caddy -- wget -S -q -O /dev/null "$1" 2>&1 || true; }
+without_user() {
+  k exec deploy/caddy -c caddy -- sh -c "wget -S -q -O /dev/null --header \"X-Gateway-Secret: \$$1\" $2" 2>&1 || true
+}
+expect "tasker-service is ready" contains "$(inside http://tasker-service:8003/actuator/health/readiness)" '"UP"'
+expect "tasker-service refuses requests that skip the gateway (401)" \
+  contains "$(without_secret http://tasker-service:8003/v1/workflows)" " 401 "
+expect "tasker-service refuses gateway requests without a signed-in user (401)" \
+  contains "$(without_user TASKER_GATEWAY_SECRET http://tasker-service:8003/v1/workflows)" " 401 "
+expect "notification-service is ready" \
+  contains "$(inside http://notification-service:8004/actuator/health/readiness)" '"UP"'
+expect "notification-service refuses requests that skip the gateway (401)" \
+  contains "$(without_secret http://notification-service:8004/v1/notifications)" " 401 "
+expect "notification-service refuses gateway requests without a signed-in user (401)" \
+  contains "$(without_user NOTIFICATION_GATEWAY_SECRET http://notification-service:8004/v1/notifications)" " 401 "
+expect "tasker-service reaches Kafka" can_reach tasker-service kafka 9092
+expect "notification-service can't reach agent-supervisor" not can_reach notification-service agent-supervisor 8000
+expect "the Tasker and notification tables exist" \
+  equals "$(psql_homelab -c "SELECT count(to_regclass(t)) FROM unnest(ARRAY['tasker.workflows', 'tasker.schedules', 'tasker.runs', 'tasker.run_steps', 'tasker.favorite_cards', 'tasker.outbox', 'notification.notifications']) AS t" 2>/dev/null || true)" "7"
 agents="$(sed -n 's/^agents: \[\(.*\)\]$/\1/p' environments/default.yaml | tr -d ' ' | tr ',' ' ')"
 expect "the supervisor answers on http://${domain}:8000" \
   equals "$(http_status "http://${domain}:8000/actuator/health")" "200"

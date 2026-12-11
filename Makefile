@@ -139,7 +139,7 @@ user-grant: ## Let an account open a page: make user-grant ACCOUNT=<name> PAGE=<
 	@./scripts/users.sh grant "$(ACCOUNT)" "$(PAGE)"
 user-revoke: ## Take a page away from an account: make user-revoke ACCOUNT=<name> PAGE=<page id>
 	@./scripts/users.sh revoke "$(ACCOUNT)" "$(PAGE)"
-user-remove: ## Delete an account (asks to confirm, optionally its Tasker data): make user-remove ACCOUNT=<name>
+user-remove: ## Delete an account (asks to confirm, optionally its Tasker data and notifications): make user-remove ACCOUNT=<name>
 	@./scripts/users.sh remove "$(ACCOUNT)"
 sessions-revoke: ## Sign every account out now (new cookie key + end Keycloak sessions)
 	@./scripts/secrets.sh rotate oauth2-proxy cookie-secret

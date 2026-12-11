@@ -22,7 +22,8 @@ Browser ── HTTPS ──► caddy ── "signed in?" ──► oauth2-proxy 
          /api/kitchen/…     kitchen-atelier (/v1/recipes*, /v1/ingredients*, /v1/products)
          /api/account/…     keycloak        (/realms/homelab/account/*, with the session's access token)
          /api/kube/…        kube-api        (the Kubernetes API; admin only)
-         /api/tasker/…      postgrest       (+ X-Gateway-Secret)
+         /api/tasker/…      tasker-service  (/v1/*; + X-Gateway-Secret; /v1/admin/*: admin only)
+         /api/notifications/… notification-service (/v1/notifications*; + X-Gateway-Secret)
          /api/issues/…      postgrest-issues (+ X-Gateway-Secret; anyone can POST, admin only for GET/PATCH)
          /api/health/<svc>  every container's health endpoint (homelab-ui's Status page)
          /oauth2/…          oauth2-proxy    (sign in, sign out, /oauth2/userinfo)
@@ -54,7 +55,8 @@ Caddy's ports are host ports bound to the Tailscale address only: the tailnet's 
   | API | Roles that open it (besides `admin`) |
   |---|---|
   | `/api/agents/<n>/v1/*`, `/api/agent/v1/*` | `agent:<n>` (`agent:supervisor` for `/api/agent`); `/v1/agents` and health stay open to every signed-in person |
-  | `/api/tasker/` | `app:tasker` |
+  | `/api/tasker/` | `app:tasker` (`/v1/admin/*` needs `admin`) |
+  | `/api/notifications/` | `app:tasker` |
   | `/api/kitchen/` | `app:kitchen` |
   | `/api/issues/` | `app:issues` (create only — reading and triaging a report needs `admin`) |
   | `/api/prometheus/` | `page:metrics`, `page:dashboards`, `page:status` |
@@ -69,7 +71,7 @@ Caddy's ports are host ports bound to the Tailscale address only: the tailnet's 
   The page roles come from [`../keycloak/pages.txt`](../keycloak/pages.txt). A role given or taken counts from the person's next session refresh, at most 4 minutes.
 - `/api/people/` lets homelab-ui's People pages create and delete accounts, give and take page roles, disable, sign out and reset a password. Only `/users`, `/users/<id>`, `/users/<id>/role-mappings/realm` (and `/available`, to find a role's id: Keycloak wants the id with the name when giving a role), `/users/<id>/reset-password` and `/users/<id>/logout` pass. It sends Keycloak the admin's own access token, and Keycloak checks it too: the `admin` role carries realm-management's `view-users`, `query-users` and `manage-users`. The Keycloak admin console stays blocked.
 - `/api/account/` sends Keycloak the session's access token (`--pass-access-token`); oauth2-proxy refreshes it every 4 minutes (`--cookie-refresh=4m`), before Keycloak's 5-minute lifetime ends.
-- Caddy deletes `Remote-User`, `X-Gateway-Secret` and the `X-Auth-Request-*` headers from every incoming request before adding its own, and drops the browser's cookies before proxying to anything but Grafana and Keycloak.
+- Caddy deletes `Remote-User`, `Remote-Email`, `Remote-Groups`, `X-Gateway-Secret` and the `X-Auth-Request-*` headers from every incoming request before adding its own, and drops the browser's cookies before proxying to anything but Grafana and Keycloak.
 
 ## Adding a route or a tool
 

@@ -16,6 +16,11 @@ SPECS=(
   "pg-role-mcp|kubernetes.io/basic-auth|username=mcp password:24"
   "pg-role-agent-runtime|kubernetes.io/basic-auth|username=agent_runtime password:24"
   "pg-role-kitchen-atelier|kubernetes.io/basic-auth|username=kitchen_atelier password:24"
+  "pg-role-tasker-service|kubernetes.io/basic-auth|username=tasker_service password:24"
+  "pg-role-notification-service|kubernetes.io/basic-auth|username=notification_service password:24"
+  "notification-gateway|Opaque|secret:32"
+  "notification-slack|Opaque|bot-token?"
+  "notification-smtp|Opaque|host? username? password? sender? default-recipient? allowed-recipients?"
   "grafana-mcp|Opaque|token?"
   "agent-runtime|Opaque|llm-api-key?"
   "agent-toolbox-jwt|Opaque|key:32 username=admin"
@@ -38,6 +43,9 @@ ROTATABLE=(
   pg-role-mcp/password
   pg-role-agent-runtime/password
   pg-role-kitchen-atelier/password
+  pg-role-tasker-service/password
+  pg-role-notification-service/password
+  notification-gateway/secret
   agent-toolbox-jwt/key
 )
 
