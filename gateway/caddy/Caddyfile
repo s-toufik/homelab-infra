@@ -9,6 +9,7 @@
 (strip_identity) {
 	request_header -Remote-User
 	request_header -Remote-Email
+	request_header -Remote-Groups
 	request_header -X-Gateway-Secret
 	request_header -X-Auth-Request-User
 	request_header -X-Auth-Request-Email
@@ -34,7 +35,7 @@
 	forward_auth oauth2-proxy:4180 {
 		uri /oauth2/auth
 		header_up X-Real-IP {remote_host}
-		copy_headers X-Auth-Request-Preferred-Username>Remote-User X-Auth-Request-Email>Remote-Email
+		copy_headers X-Auth-Request-Preferred-Username>Remote-User X-Auth-Request-Email>Remote-Email X-Auth-Request-Groups>Remote-Groups
 
 		@signed_out status 401
 		handle_response @signed_out {
@@ -120,8 +121,25 @@
 
 			handle_path /api/tasker/* {
 				import page_access * role:admin,role:app:tasker
-				reverse_proxy postgrest:3000 {
+				@blocked not path /v1/* /actuator/health/*
+				respond @blocked 404
+				import no_cross_site_writes
+				@tasker_admin path /v1/admin /v1/admin/*
+				import admin_only @tasker_admin
+				reverse_proxy tasker-service:8003 {
 					header_up X-Gateway-Secret {$TASKER_GATEWAY_SECRET}
+					header_up -Authorization
+					header_up -Cookie
+				}
+			}
+
+			handle_path /api/notifications/* {
+				import page_access * role:admin,role:app:tasker
+				@blocked not path /v1/notifications /v1/notifications/* /actuator/health/*
+				respond @blocked 404
+				import no_cross_site_writes
+				reverse_proxy notification-service:8004 {
+					header_up X-Gateway-Secret {$NOTIFICATION_GATEWAY_SECRET}
 					header_up -Authorization
 					header_up -Cookie
 				}
@@ -308,7 +326,6 @@
 			import health_route homelab-ui homelab-ui:8080 /
 			import health_route keycloak keycloak:9000 /health/ready
 			import health_route oauth2-proxy oauth2-proxy:4180 /ping
-			import health_route postgrest postgrest:3002 /ready
 			import health_route postgrest-issues postgrest-issues:3002 /ready
 			import health_route kafka-ui kafka-ui:8080 /actuator/health
 			import health_route prometheus prometheus:9090 /-/ready
@@ -329,6 +346,8 @@
 			import health_route llm-sd llm-sd:8000 /targets
 			import health_route agent-runtime agent-supervisor:8000 /actuator/health/readiness
 			import health_route kitchen-atelier kitchen-atelier:8002 /actuator/health/readiness
+			import health_route tasker-service tasker-service:8003 /actuator/health/readiness
+			import health_route notification-service notification-service:8004 /actuator/health/readiness
 			handle /api/health/agent-toolbox {
 				rewrite * /actuator/health
 				reverse_proxy agent-toolbox:8001 {
