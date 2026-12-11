@@ -142,12 +142,16 @@ case "$action" in
     kcadm create "users/$id/logout" -r "$REALM" >/dev/null
     kcadm delete "users/$id" -r "$REALM"
     green "Account '$account' deleted and signed out of Keycloak."
-    read -r -p "Also delete its Tasker workflows and favorite blocks? [y/N] " purge
+    read -r -p "Also delete its Tasker data (workflows, favorites, runs) and notifications? [y/N] " purge
     if [[ "$purge" == [yY] ]]; then
       k exec -i "$(postgres_primary)" -c postgres -- \
         psql -X -q -v ON_ERROR_STOP=1 -d homelab -v account="$account" <<'SQL'
+BEGIN;
 DELETE FROM tasker.workflows WHERE owner = :'account';
-DELETE FROM tasker.block_favorites WHERE owner = :'account';
+DELETE FROM tasker.favorite_cards WHERE owner = :'account';
+DELETE FROM tasker.runs WHERE owner = :'account';
+DELETE FROM notification.notifications WHERE owner = :'account';
+COMMIT;
 SQL
       green "Its Tasker data is deleted."
     else
