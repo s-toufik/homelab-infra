@@ -21,6 +21,7 @@ Scenarios, as steps. Each `make` command is followed by the raw command it runs.
 [First deploy](#first-deploy) ·
 [Deploy](#deploy) ·
 [Release an app](#release-an-app) ·
+[Move Tasker to tasker-service](#move-tasker-from-postgrest-to-tasker-service-once) ·
 [Roll back](#roll-back) ·
 [Change a chart](#change-a-chart) ·
 [Check the homelab](#check-the-homelab) ·
@@ -857,26 +858,32 @@ Once. Charts and images must be public, so the server pulls them without a login
 4. Type NVIDIA's API key (`nvapi-…`), for the agent's NVIDIA models; the homelab's own models need none:
    - `make secret-set SECRET=agent-runtime KEY=llm-api-key`
    - raw: `./scripts/secrets.sh set agent-runtime llm-api-key`
-5. Create the backups folder (root only):
+5. Type the Slack app's bot token (`xoxb-…`) notification-service posts with:
+   - `make secret-set SECRET=notification-slack KEY=bot-token`
+   - raw: `./scripts/secrets.sh set notification-slack bot-token`
+6. Type the mail server notification-service sends with, one key at a time (`host`, `username`, `password`, `sender`, `default-recipient`: where a card without `to` writes, `allowed-recipients`: comma-separated addresses or `@domains` it may write to, empty for any):
+   - `make secret-set SECRET=notification-smtp KEY=<key>`
+   - raw: `./scripts/secrets.sh set notification-smtp <key>`
+7. Create the backups folder (root only):
    ```bash
    sudo install -d -m 0700 /var/backups/homelab
    ```
-6. Check:
+8. Check:
    - `make validate`
    - raw: `./scripts/validate.sh`
-7. Deploy everything (the first time ~10 minutes: images download, PostgreSQL starts):
+9. Deploy everything (the first time ~10 minutes: images download, PostgreSQL starts):
    - `make apply`
    - raw: `helmfile apply`
-8. Create your account (email, names, password twice):
+10. Create your account (email, names, password twice):
    - `make user-add ACCOUNT=<name>`
    - raw: `./scripts/users.sh add <name>`
-9. Make it admin:
+11. Make it admin:
    - `make user-admin ACCOUNT=<name>`
    - raw: `./scripts/users.sh admin <name>`
-10. Verify, every line ✓:
+12. Verify, every line ✓:
    - `make verify`
    - raw: `./scripts/verify.sh`
-11. Open `https://<HOMELAB_DOMAIN>/` on a Tailscale device and sign in.
+13. Open `https://<HOMELAB_DOMAIN>/` on a Tailscale device and sign in.
 
 ## Deploy
 
@@ -929,6 +936,26 @@ Once. Charts and images must be public, so the server pulls them without a login
 1. Steps 1–3 in each app repository.
 2. Every new version in `environments/versions.yaml`, one commit.
 3. On the server: `git pull`, `make diff`, `make apply`.
+
+## Move Tasker from PostgREST to tasker-service (once)
+
+On a homelab deployed before tasker-service existed. Every tag `environments/versions.yaml` pins must be published first ([Release an app](#release-an-app)): tasker-service `v1.0.0`, notification-service `v0.2.0`, homelab-ui `v2.12.0`, agent-runtime `v2.4.7`.
+
+1. `git pull`
+2. `make secrets` — raw: `./scripts/secrets.sh` → `pg-role-tasker-service`, `pg-role-notification-service` and `notification-gateway` created; `notification-slack` and `notification-smtp` listed as yours to type.
+3. Type the Slack bot token:
+   - `make secret-set SECRET=notification-slack KEY=bot-token`
+   - raw: `./scripts/secrets.sh set notification-slack bot-token`
+4. Type each `notification-smtp` key (`host`, `username`, `password`, `sender`, `default-recipient`, `allowed-recipients`):
+   - `make secret-set SECRET=notification-smtp KEY=<key>`
+   - raw: `./scripts/secrets.sh set notification-smtp <key>`
+5. `make validate` — raw: `./scripts/validate.sh`
+6. `make apply R=postgres` — raw: `helmfile -l name=postgres apply` → roles `tasker_service` and `notification_service` exist.
+7. `helm -n homelab uninstall postgrest` → the Tasker PostgREST is gone (`postgrest-issues` stays).
+8. `make migrate` — raw: `helmfile -l name=db-migrate sync` → migrations 013 to 015 applied; saved workflows and favorites now hold cards.
+9. `make apply R=caddy` — raw: `helmfile -l name=caddy apply`
+10. `make apply G=apps` — raw: `helmfile -l group=apps apply` → `tasker-service` and `notification-service` Running.
+11. `make verify` — raw: `./scripts/verify.sh` → every Tasker and notification line ✓.
 
 ## Roll back
 
@@ -1020,7 +1047,7 @@ Apps get the new `app` chart with their next release (their CI builds on the lat
 1. `make backup` (to keep its Tasker data restorable).
 2. `make user-remove ACCOUNT=<name>` — raw: `./scripts/users.sh remove <name>`
 3. Type the account name to confirm.
-4. Answer whether to delete its Tasker workflows and favorites.
+4. Answer whether to delete its Tasker data (workflows, favorites, tasks, runs) and notifications.
 5. `make sessions-revoke` to end its open sessions now.
 
 **Sign everyone out now**
@@ -1056,7 +1083,7 @@ Kubernetes Secrets in namespace `homelab`, encrypted on disk by k3s. Never in gi
 2. The pods using it restart; PostgreSQL applies a new role password by itself.
 3. For `oauth2-proxy/client-secret` or `grafana-oidc/client-secret`: `make sync R=keycloak`.
 4. For `agent-toolbox-jwt/key`: every toolbox token is refused from then on, so once agent-toolbox has restarted, `make toolbox-token RENEW=1`.
-- Rotatable: `pg-role-postgrest/password`, `pg-role-keycloak/password`, `pg-role-agent-runtime/password`, `oauth2-proxy/client-secret`, `oauth2-proxy/cookie-secret` (signs everyone out), `grafana-oidc/client-secret`, `tasker-gateway/secret`, `llm-gateway/api-key`, `agent-toolbox-jwt/key` (refuses every toolbox token).
+- Rotatable: `pg-role-postgrest/password`, `pg-role-keycloak/password`, `pg-role-agent-runtime/password`, `oauth2-proxy/client-secret`, `oauth2-proxy/cookie-secret` (signs everyone out), `grafana-oidc/client-secret`, `tasker-gateway/secret`, `notification-gateway/secret`, `pg-role-tasker-service/password`, `pg-role-notification-service/password`, `pg-role-kitchen-atelier/password`, `llm-gateway/api-key`, `agent-toolbox-jwt/key` (refuses every toolbox token).
 
 **The toolbox's service token** (`agent-toolbox-token`, and the MCP Inspector's server list in `mcp-inspector-servers`)
 - agent-toolbox asks for `Authorization: Bearer <token>` on `/mcp`. Its tokens are signed with `agent-toolbox-jwt/key`; `agent-toolbox-jwt/username` (`admin` unless you set it) is the one user who may get a token that never expires.
@@ -1078,7 +1105,7 @@ Kubernetes Secrets in namespace `homelab`, encrypted on disk by k3s. Never in gi
 
 **Add a migration** (on your Mac, in homelab-infra)
 1. `make migration-new NAME=<what_it_does>` — raw: create `repository/db-migrate/migrations/<next number>_<what_it_does>.sql` with `-- migrate:up` and `-- migrate:down`
-2. Write the up and down SQL. If PostgREST serves what it changes, end `migrate:up` with `NOTIFY pgrst, 'reload schema';`.
+2. Write the up and down SQL. If PostgREST (`issues`) serves what it changes, end `migrate:up` with `NOTIFY pgrst, 'reload schema';`.
 3. Commit, push.
 
 **Apply it** (on the server)
@@ -1262,6 +1289,8 @@ Each agent offers the homelab's models (`http://llm:8080/v1`, set in `apps/agent
 - Describe it: `make topic-describe TOPIC=<name>` — raw: `kubectl -n homelab exec -it kafka-0 -- /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --describe --topic <name>`
 - Read it from the start: `make consume TOPIC=<name>` — raw: `kubectl -n homelab exec -it kafka-0 -- /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic <name> --from-beginning`
 - Consumer groups and lag: `make groups` — raw: `kubectl -n homelab exec -it kafka-0 -- /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --all-groups`
+- The homelab's own topics and who reads them: [message-broker/kafka/README.md](message-broker/kafka/README.md).
+- Events that could not be read wait in `<topic>.dlq`: `make consume TOPIC=tasks.dlq` — raw: `kubectl -n homelab exec -it kafka-0 -- /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic tasks.dlq --from-beginning`
 - In the browser: `https://<HOMELAB_DOMAIN>:8080` (Kafka UI, signed in).
 - From a tailnet device: bootstrap server `<HOMELAB_DOMAIN>:9094`.
 

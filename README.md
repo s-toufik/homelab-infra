@@ -29,9 +29,9 @@ Each group is a folder and a label of the release train ([`helmfile.yaml.gotmpl`
 |---|---|---|
 | **platform** | CloudNativePG · Reloader | The PostgreSQL operator; restarts pods when a Secret they use changes |
 | **[repository/](repository)** | [PostgreSQL](repository/postgres/README.md) | Relational database for your projects, Tasker's data and the accounts, run by CloudNativePG |
-| | [PostgREST](repository/postgrest/README.md) | REST API over the `tasker` schema, each account seeing only its own rows |
+| | [PostgREST (issues)](repository/postgrest-issues/README.md) | REST API over the `issues` schema: anyone files a report, admins triage |
 | | [MongoDB](repository/mongodb/README.md) | Document database; the agent's conversations |
-| | [db-migrate](repository/db-migrate/README.md) | Applies the versioned SQL migrations of Tasker's schema (a job, no pod stays) |
+| | [db-migrate](repository/db-migrate/README.md) | Applies the versioned SQL migrations of the homelab's schemas (`tasker`, `notification`, `issues`, `kitchen`; a job, no pod stays) |
 | | backups | Nightly dumps of PostgreSQL and MongoDB, outside the cluster, kept 14 days |
 | **[message-broker/](message-broker)** | [Kafka](message-broker/kafka/README.md) | Event streaming (KRaft, single node) |
 | | [Kafka UI](message-broker/kafka-ui/README.md) | Browse topics, messages and consumer groups |
@@ -49,6 +49,8 @@ Each group is a folder and a label of the release train ([`helmfile.yaml.gotmpl`
 | | grafana-mcp · mongodb-mcp · postgres-mcp | Grafana's, MongoDB's and PostgreSQL's MCP servers: agent-toolbox republishes their tools (`grafana_*`, `mongodb_*`, `postgres_*`), read-only unless `mcp.<server>.write` in `environments/default.yaml` says otherwise |
 | **[apps/](apps)** — yours, each from its own repository | homelab-ui | The front door: a control center, a **Status** page, every tool rebuilt as its own page (dashboards, metrics, logs, traces, Kafka, models, tools, account, Kubernetes), the agent beside every page, Tasker and Kitchen |
 | | the agents · agent-toolbox | One agent-runtime pod per agent, `agent-<name>` (supervisor, observation, analysis, coding, security, kitchen, travel), and their tools by scope (files, Python sandbox, Grafana, the databases' MCP servers); the supervisor answers what needs no data and hands the rest to the others. Reachable from the tailnet only; the toolbox is fenced off from the databases |
+| | tasker-service | Tasker's backend: the card catalog, workflows, their schedules and runs per account in the `tasker` schema; it runs them too (HTTP, Python in its sandbox container, agents) and asks for notifications over Kafka |
+| | notification-service | Delivers the notifications asked for over Kafka (Tasker's notification cards) on a channel, Slack or email today, and tracks each one's status in the `notification` schema; Slack's default and allowed channels are `notifications.slack` in `environments/default.yaml` |
 | | kitchen-atelier | Recipes, versioned, in a MongoDB `kitchen` database, and a French ingredient/macro catalog in a `kitchen` schema inside the shared `homelab` PostgreSQL database, kept fresh by a weekly CronJob against ANSES's CIQUAL table; served to homelab-ui's Kitchen page and read by the kitchen agent's own scoped tools |
 
 ## How it ships
@@ -75,7 +77,8 @@ SIGN-IN — every browser request
                        │                          keycloak sync job ────┘  realm, password policy, clients (as code)
                        │
                        ├─ :443   /                 ─► homelab-ui
-                       │         /api/tasker/      ─► postgrest ─ row-level security ─► PostgreSQL (schema tasker)
+                       │         /api/tasker/      ─► tasker-service ─► PostgreSQL (schema tasker) · Kafka · agents
+                       │         /api/notifications/ ─► notification-service ─► PostgreSQL (schema notification)
                        │         /api/agent/       ─► agent-supervisor
                        │         /api/agents/<n>/  ─► agent-<n>
                        │         /api/prometheus/  ─► prometheus  (queries only)
@@ -94,7 +97,9 @@ SIGN-IN — every browser request
 
 DATA
 
-  homelab-ui (Tasker) ─► /api/tasker ─► postgrest ─► PostgreSQL     workflows and favorites, per account
+  homelab-ui (Tasker) ─► /api/tasker ─► tasker-service ─► PostgreSQL   workflows, schedules, runs, per account
+                                              ├─► HTTP, its Python sandbox, the agents   what the cards do
+                                              └─► Kafka "notifications" ─► notification-service ─► Slack · SMTP
   homelab-ui (Agent)  ─► /api/agents/<n> ─► agent-<n> ─┬─ MCP /mcp/<scope> ─► agent-toolbox ─► its working-directory volume
                                                        ├─ OpenAI API ─► NVIDIA's API, or llm
                                                        ├─ conversations ─► MongoDB
@@ -135,7 +140,7 @@ TELEMETRY
 
 **DNS for the pods** — CoreDNS answers the cluster's names itself and forwards the others to your router, read from `/etc/rancher/k3s/resolv.conf` (k3s's own file, `resolv-conf` in its config). Not the server's own list: with Ethernet and Wi-Fi both up it names the router twice, over the 3 nameservers Linux allows, and Kubernetes would warn about it every minute (`DNSConfigForming`).
 
-**Your data stays yours** — Tasker calls `/api/tasker/`; Caddy adds a secret only it knows and the signed-in account name; PostgREST refuses requests without the secret, and PostgreSQL's row-level security returns only that account's workflows and favorites.
+**Your data stays yours** — Tasker calls `/api/tasker/` and `/api/notifications/`; Caddy adds a secret only it knows, the signed-in account name and its groups; tasker-service and notification-service refuse requests without the secret and show each account only its own data, everything to `admin`.
 
 **Status at a glance** — homelab-ui's Status page asks `/api/health/<service>` for each web service and Prometheus (`cnpg_collector_up`, `mongodb_up`, `kafka_brokers`) for the rest; `make verify` checks every group from the terminal.
 
@@ -203,13 +208,14 @@ homelab-infra/
 ├── scripts/               what the make commands run (below)
 │
 │   one folder per release: <group>/<release>/values.yaml.gotmpl + the files it reads
-├── repository/            postgres · db-migrate (migrations/) · postgrest · mongodb · backups
+├── repository/            postgres · db-migrate (migrations/) · postgrest-issues · mongodb · backups
 ├── message-broker/        kafka · kafka-ui
 ├── observability/         prometheus · loki · tempo · alloy · mongodb-exporter
 │                          grafana (provisioning/, dashboards/)
 ├── gateway/               caddy (Caddyfile) · keycloak (sync.sh: the realm as code) · oauth2-proxy · kube-api · headlamp
 ├── llm/                   llm (config.yml: the models) · llm-sd · mcp-inspector · grafana-mcp · mongodb-mcp · postgres-mcp
-├── apps/                  yours: homelab-ui · agent-<name> (one per agent) · agent-toolbox (this server's additions only)
+├── apps/                  yours: homelab-ui · agent-<name> (one per agent) · agent-toolbox · tasker-service
+│                          notification-service · kitchen-atelier (this server's additions only)
 └── templates/             myapi-a: a starting point for a new Python API (not deployed)
 ```
 
@@ -271,7 +277,7 @@ homelab-infra/
 | What Prometheus scrapes | `observability/prometheus/prometheus.yml`, or `metrics:` in a release's values | `make apply R=prometheus` (or that release) |
 | A dashboard | `observability/grafana/dashboards/*.json` | `make apply R=grafana` |
 | The local models | `llm/llm/config.yml` | `make apply R=llm` |
-| Tasker's schema | `make migration-new NAME=…`, then the new file in `repository/db-migrate/migrations/` | `make migrate` |
+| A schema (`tasker`, `notification`, `issues`, `kitchen`) | `make migration-new NAME=…`, then the new file in `repository/db-migrate/migrations/` | `make migrate` |
 | Retention, backup schedule, the agent's LLM provider | `environments/default.yaml` | `make apply` |
 | A new Secret | `SPECS` in `scripts/secrets.sh` | `make secrets` |
 | What every pod gets (security, probes, labels) | kube-charts `charts/app`, then a new chart version | `charts.app` in `versions.yaml`, `make apply` |

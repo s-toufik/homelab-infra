@@ -10,6 +10,11 @@ Apache Kafka 4.x in KRaft mode: one node, broker and controller together, no Zoo
 
 Topics are created on first use (3 partitions), kept 7 days and at most 10 GiB per partition.
 
+| Topic | Written by | Read by |
+|---|---|---|
+| `notifications` | tasker-service (notification cards, from its outbox) | notification-service (one consumer group for all replicas) |
+| `<topic>.dlq` | the consumer of `<topic>` | you: events it could not read |
+
 ```bash
 make topics                        # list
 make topic-create TOPIC=demo       # create (PARTITIONS=3)

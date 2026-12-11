@@ -1,6 +1,6 @@
 # db-migrate: PostgreSQL migrations
 
-Versioned SQL for the schemas the homelab owns (`tasker` and `issues`, each served by their own [PostgREST](../postgrest/README.md) instance; `kitchen`, read and written directly by [kitchen-atelier](https://github.com/s-toufik/kitchen-atelier)), applied by [dbmate](https://github.com/amacneil/dbmate). The database itself, its roles and passwords are [repository/postgres](../postgres/README.md).
+Versioned SQL for the schemas the homelab owns (`tasker`, read and written by tasker-service; `notification`, by notification-service; `issues`, served by [PostgREST](../postgrest-issues/README.md); `kitchen`, by [kitchen-atelier](https://github.com/s-toufik/kitchen-atelier)), applied by [dbmate](https://github.com/amacneil/dbmate). The database itself, its roles and passwords are [repository/postgres](../postgres/README.md).
 
 ```text
 repository/db-migrate/
@@ -17,12 +17,15 @@ repository/db-migrate/
     ├── 009_add_ingredient_classification_and_nutrition.sql  CIQUAL groups, edition and full nutrition on kitchen.ingredients
     ├── 010_grant_issues_web_to_postgrest.sql  postgrest may act as issues_web
     ├── 011_create_kitchen_products.sql   kitchen.products: store products sold in France (Open Food Facts), trigram search on brand and name
-    └── 012_index_kitchen_products_by_popularity.sql  kitchen.products paged most scanned first, without a query
+    ├── 012_index_kitchen_products_by_popularity.sql  kitchen.products paged most scanned first, without a query
+    ├── 013_hand_tasker_to_tasker_service.sql  tasker leaves PostgREST: row security, functions and tasker_web removed
+    ├── 014_create_tasker_service_tables.sql   tasker_service (login); workflows get cards, description, state, version; favorite_cards; schedules, runs, run_steps, outbox
+    └── 015_create_notification_schema.sql  notification_service (login), notification.notifications (also its delivery queue)
 ```
 
 ## How it runs
 
-The `db-migrate` release holds the migration files in a ConfigMap and a job that runs `dbmate migrate` as the `postgres` superuser after every install and upgrade: only the migrations not applied yet, recorded in `public.schema_migrations`. A new or changed file changes the release, so `make apply` runs it; PostgREST is deployed after it.
+The `db-migrate` release holds the migration files in a ConfigMap and a job that runs `dbmate migrate` as the `postgres` superuser after every install and upgrade: only the migrations not applied yet, recorded in `public.schema_migrations`. A new or changed file changes the release, so `make apply` runs it; the services that use a schema are deployed after it.
 
 Passwords are never in a migration: the PostgreSQL operator applies them to the roles from their Secrets.
 

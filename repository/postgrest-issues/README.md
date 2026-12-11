@@ -1,6 +1,6 @@
 # PostgREST (issues)
 
-A second, separate REST API generated from PostgreSQL's `issues` schema — kept apart from the `postgrest` release so a problem with one never touches the other. homelab-ui's Issues page uses it: anyone can submit a report, only admins can list or triage them.
+A REST API generated from PostgreSQL's `issues` schema. homelab-ui's Issues page uses it: anyone can submit a report, only admins can list or triage them.
 
 - Reached only through the gateway: `https://<HOMELAB_DOMAIN>/api/issues/reports` (signed in)
 - No published port. From pods: `http://postgrest-issues:3000`; settings in [`values.yaml.gotmpl`](values.yaml.gotmpl)
@@ -14,10 +14,10 @@ A second, separate REST API generated from PostgreSQL's `issues` schema — kept
 
 | Role | Login | Can do |
 |---|---|---|
-| `postgrest` | yes, Secret `pg-role-postgrest` (shared with the `postgrest` release) | Nothing by itself; switches to `issues_web` for each request |
+| `postgrest` | yes, Secret `pg-role-postgrest` | Nothing by itself; switches to `issues_web` for each request |
 | `issues_web` | no | Insert its own reports; read and update any report (Caddy is the admin gate) |
 
-The roles are declared in [`repository/postgres/`](../postgres/README.md); the schema, functions and policies come from the [migrations](../db-migrate/README.md). Deployed after `db-migrate`, alongside the `postgrest` release — they share the same `postgrest` Postgres login but each PostgREST pod serves only its own schema.
+The roles are declared in [`repository/postgres/`](../postgres/README.md); the schema, functions and policies come from the [migrations](../db-migrate/README.md). Deployed after `db-migrate`.
 
 ## Notes
 

@@ -75,12 +75,16 @@ Nothing is in git: not the passwords, not `environments/local.yaml` (only the se
 | `pg-role-postgrest`, `pg-role-keycloak` | `username`, `password` | PostgreSQL roles |
 | `oauth2-proxy` | `client-secret`, `cookie-secret` | the sign-in |
 | `grafana-oidc` | `client-secret` | Grafana's sign-in with Keycloak |
-| `tasker-gateway` | `secret` | Caddy → PostgREST |
+| `tasker-gateway` | `secret` | Caddy → tasker-service |
+| `notification-gateway` | `secret` | Caddy → notification-service |
+| `notification-slack` | `bot-token` | notification-service's Slack app: its bot token (`xoxb-…`, typed by you) |
+| `notification-smtp` | `host`, `username`, `password`, `sender`, `default-recipient`, `allowed-recipients` | notification-service's mail server, its sender address, the address a card without `to` writes to, and the addresses or `@domains` it may write to (comma separated; empty: any; typed by you) |
 | `llm-gateway` | `api-key` | the LLM API on `:8090` |
 | `agent-runtime` | `llm-api-key` | NVIDIA's API key, for the agent's NVIDIA models (typed by you) |
 | `mongodb-mcp` | `username`, `password` | MongoDB's MCP server (user `mcp`) |
 | `pg-role-mcp` | `username`, `password` | PostgreSQL's MCP server (role `mcp`) |
 | `pg-role-agent-runtime` | `username`, `password` | the agents' A2A tasks (role `agent_runtime`, one table per agent) |
+| `pg-role-tasker-service`, `pg-role-notification-service` | `username`, `password` | tasker-service (schema `tasker`) and notification-service (schema `notification`) |
 | `grafana-mcp` | `token` | Grafana's MCP server: a Grafana service-account token (typed by you) |
 
 **Read one value:**
@@ -112,14 +116,14 @@ It prints one line per value, `<secret>/<key>: <value>`: every Secret `make secr
 | User | Set in | Created | Password in |
 |---|---|---|---|
 | MongoDB `root`, Keycloak `admin`, Grafana `admin` | `SPECS` in [`scripts/secrets.sh`](scripts/secrets.sh) (`username=<name>`) | by the service, at its first start on an empty volume | Secrets `mongodb`, `keycloak-admin`, `grafana-admin` |
-| PostgreSQL roles `postgrest`, `keycloak`, `mcp`, `agent_runtime` | `SPECS` in `scripts/secrets.sh` and `roles:` in [`repository/postgres/values.yaml.gotmpl`](repository/postgres/values.yaml.gotmpl) (the two names must match) | by the PostgreSQL operator, kept as declared | Secrets `pg-role-postgrest`, `pg-role-keycloak`, `pg-role-mcp`, `pg-role-agent-runtime` |
+| PostgreSQL roles `postgrest`, `keycloak`, `mcp`, `agent_runtime`, `tasker_service`, `notification_service`… | `SPECS` in `scripts/secrets.sh` and `roles:` in [`repository/postgres/values.yaml.gotmpl`](repository/postgres/values.yaml.gotmpl) (the two names must match) | by the PostgreSQL operator, kept as declared | Secrets `pg-role-<role, dashed>` |
 | MongoDB user `mcp` (MongoDB's MCP server) | `SPECS` in `scripts/secrets.sh` (`mongodb-mcp`) | by the `mongodb` release's job, at every deploy (its role follows `mcp.mongodb.write`) | Secret `mongodb-mcp` |
 | PostgreSQL `postgres` (superuser) | PostgreSQL itself | at the cluster's first start | Secret `postgres-superuser`, written by the operator |
 | PostgreSQL `homelab` (owner of the `homelab` database) | `owner: homelab` in the pg-cluster chart (`kube-charts/charts/pg-cluster/values.yaml`); `repository/postgres/values.yaml.gotmpl` doesn't override it | at the cluster's first start only | Secret `postgres-app`, written by the operator |
 | Sign-in accounts | you: `make user-add ACCOUNT=<name>` — raw: `./scripts/users.sh add <name>` | in Keycloak, by that command | Keycloak (hashes only) |
 
 - Editing a username afterwards changes nothing: `make secrets` keeps a Secret's stored values, and the services and the operator read them at their first start only.
-- Who owns what in PostgreSQL: `homelab` owns the database `homelab` but none of its tables; the schema `tasker` and its tables belong to `postgres` (the migrations run as `postgres`); `keycloak` owns the database `keycloak` and its tables. Nothing logs in as `homelab`.
+- Who owns what in PostgreSQL: `homelab` owns the database `homelab` but none of its tables; the schemas `tasker`, `notification` and `issues` and their tables belong to `postgres` (the migrations run as `postgres`); `keycloak` owns the database `keycloak` and its tables. Nothing logs in as `homelab`.
 
 ## How do I give someone only some pages?
 
@@ -192,14 +196,16 @@ Its own: one user per app, which can only touch its own schema and what you gran
 |---|---|---|---|
 | You, in pgAdmin | `postgres` | `postgres-superuser` | everything |
 | Each app or API | its own (`myapi`) | `pg-role-myapi` | its schema and what you grant it |
-| PostgREST (Tasker) | `postgrest` | `pg-role-postgrest` | the Tasker tables, only the signed-in user's rows |
+| tasker-service | `tasker_service` | `pg-role-tasker-service` | the `tasker` tables |
+| notification-service | `notification_service` | `pg-role-notification-service` | the `notification` tables |
+| PostgREST (Issues) | `postgrest` | `pg-role-postgrest` | the `issues` tables, through `issues_web` |
 | Keycloak | `keycloak` | `pg-role-keycloak` | the database `keycloak` |
 | the agents (`agent-<name>`) | `agent_runtime` | `pg-role-agent-runtime` | the database `agent_runtime` (their A2A tasks, table `tasks_<name>` each) |
 | `homelab` | `homelab` | `postgres-app` | owns the database `homelab`; unused |
 
-## How do I add another PostgREST role like tasker_web?
+## How do I add another PostgREST role like issues_web?
 
-PostgREST logs in as one role, `postgrest`, then switches (`SET ROLE`) into the schema's own role per request — `tasker_web` for Tasker, `issues_web` for Issues — so that schema's row-level-security policies apply. Two places need the new role, not one:
+PostgREST logs in as one role, `postgrest`, then switches (`SET ROLE`) into the schema's own role per request — `issues_web` for Issues — so that schema's row-level-security policies apply. Two places need the new role, not one:
 
 1. **The migration** creates it (`CREATE ROLE myschema_web NOLOGIN`) and grants it the schema's own tables, the way [`007_create_issues_schema.sql`](repository/db-migrate/migrations/007_create_issues_schema.sql) does for `issues_web`.
 2. **`postgrest`'s `inRoles` in [`repository/postgres/values.yaml.gotmpl`](repository/postgres/values.yaml.gotmpl)** must list it too:
@@ -208,7 +214,7 @@ PostgREST logs in as one role, `postgrest`, then switches (`SET ROLE`) into the 
      - name: myschema_web
        login: false
      - name: postgrest
-       inRoles: [tasker_web, issues_web, myschema_web]
+       inRoles: [issues_web, myschema_web]
    ```
    Then `make apply R=postgres` — raw: `helmfile -l name=postgres apply`.
 
@@ -348,11 +354,11 @@ kubectl -n homelab delete pod -l cnpg.io/cluster=postgres      # PostgreSQL: its
 | See its revisions | `helm -n homelab history <release>` | |
 
 **Scale it (change the number of pods):**
-- Your apps (homelab-ui, agent-runtime, agent-toolbox): `replicas:` in the app repository's `devops/helm/values.yml`, shipped with its next tag (`vX.Y.Z`, then `apps.<app>` in `environments/versions.yaml`, `make apply R=<app>`). To change it before the next tag, set `replicas:` in `apps/<app>/values.yaml.gotmpl`: it wins over the app's own file.
+- Your apps (homelab-ui, agent-runtime, agent-toolbox, tasker-service…): `replicas:` in the app repository's `devops/helm/values.yml`, shipped with its next tag (`vX.Y.Z`, then `apps.<app>` in `environments/versions.yaml`, `make apply R=<app>`). To change it before the next tag, set `replicas:` in `apps/<app>/values.yaml.gotmpl`: it wins over the app's own file.
 - The other releases, for good: in their values file (`<group>/<release>/values.yaml.gotmpl`), add `replicas: 2`, commit, push; on the server `git pull`, `make apply R=<release>`.
 - For a moment: `kubectl -n homelab scale deploy/<release> --replicas=2`; back with `--replicas=1`. git doesn't know about it, so set it back yourself.
 - `replicas: 0` stops a release without uninstalling it.
-- More than one pod works only for releases without a volume or a published port: homelab-ui, postgrest, oauth2-proxy, kafka-ui. The others (databases, Kafka, Caddy, the agent, the LLM…) run one pod.
+- More than one pod works only for releases without a volume or a published port: homelab-ui, postgrest-issues, oauth2-proxy, kafka-ui, tasker-service, notification-service. The others (databases, Kafka, Caddy, the agent, the LLM…) run one pod.
 
 ## I rebuilt a release under the same tag: how does the server pick it up?
 
