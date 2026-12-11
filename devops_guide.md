@@ -939,7 +939,7 @@ Once. Charts and images must be public, so the server pulls them without a login
 
 ## Move Tasker from PostgREST to tasker-service (once)
 
-On a homelab deployed before tasker-service existed. Every tag `environments/versions.yaml` pins must be published first ([Release an app](#release-an-app)): tasker-service `v1.0.1`, notification-service `v0.2.0`, homelab-ui `v2.12.0`, agent-runtime `v2.4.7`.
+On a homelab deployed before tasker-service existed. Every tag `environments/versions.yaml` pins must be published first ([Release an app](#release-an-app)): tasker-service `v2.0.0`, notification-service `v0.2.0`, homelab-ui `v2.12.1`, agent-runtime `v2.4.7`.
 
 1. `git pull`
 2. `make secrets` — raw: `./scripts/secrets.sh` → `pg-role-tasker-service`, `pg-role-notification-service` and `notification-gateway` created; `notification-slack` and `notification-smtp` listed as yours to type.
