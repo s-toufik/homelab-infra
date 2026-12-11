@@ -17,4 +17,9 @@ mcp:
   postgres:
     write: false
 
+notifications:
+  slack:
+    defaultChannel: "#alerts"
+    allowedChannels: ""
+
 agents: [supervisor, observation, analysis, coding, security, kitchen, travel]

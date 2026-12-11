@@ -52,20 +52,13 @@ releases:
     needs: [cnpg-system/cnpg]
     disableValidationOnInstall: true
     hooks:
-      - { events: [presync], showlogs: true, command: ./scripts/secrets.sh, args: [check, pg-role-postgrest, pg-role-keycloak, pg-role-mcp, pg-role-agent-runtime] }
+      - { events: [presync], showlogs: true, command: ./scripts/secrets.sh, args: [check, pg-role-postgrest, pg-role-keycloak, pg-role-mcp, pg-role-agent-runtime, pg-role-kitchen-atelier, pg-role-tasker-service, pg-role-notification-service] }
       - { events: [postsync], showlogs: true, command: kubectl, args: [-n, homelab, wait, --for=condition=Ready, clusters.postgresql.cnpg.io/postgres, --timeout=10m] }
 
   - name: db-migrate
     inherit: [{ template: homelab }]
     labels: { group: repository }
     needs: [homelab/postgres]
-
-  - name: postgrest
-    inherit: [{ template: homelab }]
-    labels: { group: repository }
-    needs: [homelab/db-migrate]
-    hooks:
-      - { events: [presync], showlogs: true, command: ./scripts/secrets.sh, args: [check, pg-role-postgrest, tasker-gateway] }
 
   - name: postgrest-issues
     inherit: [{ template: homelab }]
@@ -131,7 +124,7 @@ releases:
     inherit: [{ template: homelab }]
     labels: { group: gateway }
     hooks:
-      - { events: [presync], showlogs: true, command: ./scripts/secrets.sh, args: [check, tasker-gateway, llm-gateway] }
+      - { events: [presync], showlogs: true, command: ./scripts/secrets.sh, args: [check, tasker-gateway, notification-gateway, llm-gateway] }
 
   - name: keycloak
     inherit: [{ template: homelab }]
@@ -217,6 +210,24 @@ releases:
     needs: [homelab/postgres, homelab/db-migrate, homelab/mongodb]
     hooks:
       - { events: [presync], showlogs: true, command: ./scripts/secrets.sh, args: [check, pg-role-kitchen-atelier, mongodb] }
+
+  - name: tasker-service
+    inherit: [{ template: homelab }]
+    chart: homelab/tasker-service
+    version: {{ .Values.apps.taskerService }}
+    labels: { group: apps }
+    needs: [homelab/postgres, homelab/db-migrate, homelab/kafka]
+    hooks:
+      - { events: [presync], showlogs: true, command: ./scripts/secrets.sh, args: [check, pg-role-tasker-service, tasker-gateway] }
+
+  - name: notification-service
+    inherit: [{ template: homelab }]
+    chart: homelab/notification-service
+    version: {{ .Values.apps.notificationService }}
+    labels: { group: apps }
+    needs: [homelab/postgres, homelab/db-migrate, homelab/kafka]
+    hooks:
+      - { events: [presync], showlogs: true, command: ./scripts/secrets.sh, args: [check, pg-role-notification-service, notification-gateway, notification-slack, notification-smtp] }
 
   - name: agent-runtime
     inherit: [{ template: homelab }]
