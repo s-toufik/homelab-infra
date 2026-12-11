@@ -1,0 +1,25 @@
+timezone: Europe/Paris
+
+prometheus:
+  retentionTime: 30d
+  retentionSize: 50GB
+
+backups:
+  schedule: "0 3 * * *"
+  keepDays: 14
+
+mcp:
+  grafana:
+    write: false
+    categories: search,datasource,dashboard,prometheus,loki,alerting,navigation
+  mongodb:
+    write: false
+  postgres:
+    write: false
+
+notifications:
+  slack:
+    defaultChannel: "#alerts"
+    allowedChannels: ""
+
+agents: [supervisor, observation, analysis, coding, security, kitchen, travel]

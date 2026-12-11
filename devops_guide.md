@@ -3,36 +3,39 @@
 Scenarios, as steps. Each `make` command is followed by the raw command it runs.
 
 - Run commands on the server, in the `homelab-infra` folder, unless a step says otherwise.
-- Before a raw command, load `.env` once per terminal: `set -a; . ./.env; set +a`
-- `<HOMELAB_DOMAIN>` = the value in `.env` (`<machine>.<tailnet>.ts.net`). `<name>` = an account name. `<tailscale-ip>` = `tailscale ip -4`.
+- `<HOMELAB_DOMAIN>` = `<machine>.<tailnet>.ts.net`. `<tailscale-ip>` = `tailscale ip -4`. `<lan-ip>` = the `src` of `ip -4 route get 1.1.1.1`.
+- `<release>` = a release name in `helmfile.yaml.gotmpl` (`caddy`, `keycloak`, `homelab-ui`…). `<name>` = an account name.
 
 **Server**
 [Prepare the server](#prepare-the-server) ·
+[Install Kubernetes](#install-kubernetes) ·
 [Protect it against freezes](#protect-the-server-against-freezes) ·
 [Battery and power cuts](#battery-and-power-cuts) ·
 [Get notified when the server is offline](#get-notified-when-the-server-is-offline) ·
 [Measure the internet speed](#measure-the-internet-speed) ·
-[Test the server](#test-the-server)
+[Test the server](#test-the-server) ·
+[Undo the server setup](#undo-the-server-setup)
 
 **Homelab**
-[First start](#first-start) ·
-[Start, stop, restart](#start-stop-restart) ·
-[Check the stack](#check-the-stack) ·
-[Update the stack](#update-the-stack) ·
+[Set up GitHub](#set-up-github) ·
+[First deploy](#first-deploy) ·
+[Deploy](#deploy) ·
+[Release an app](#release-an-app) ·
+[Move Tasker to tasker-service](#move-tasker-from-postgrest-to-tasker-service-once) ·
+[Roll back](#roll-back) ·
+[Change a chart](#change-a-chart) ·
+[Check the homelab](#check-the-homelab) ·
 [Accounts](#accounts) ·
-[Secrets and passwords](#secrets-and-passwords) ·
+[Secrets](#secrets) ·
 [Database shells](#database-shells) ·
 [Database migrations](#database-migrations) ·
 [Backups and restores](#backups-and-restores) ·
-[Gateway](#gateway) ·
+[Observability](#observability) ·
 [LLM and agent](#llm-and-agent) ·
 [Kafka](#kafka) ·
-[Observability](#observability) ·
-[Publish and deploy homelab-ui](#publish-and-deploy-homelab-ui) ·
-[Add a service](#add-a-service) ·
+[Add an app](#add-an-app) ·
 [Troubleshooting](#troubleshooting) ·
 [Reset the homelab](#reset-the-homelab) ·
-[Undo the server setup](#undo-the-server-setup) ·
 [Every make command](#every-make-command)
 
 ---
@@ -45,19 +48,10 @@ Turn an Ubuntu laptop into an always-on server. Do it on the laptop itself (keyb
 
 ```bash
 sudo apt update && sudo apt full-upgrade -y
-sudo apt install -y curl jq lm-sensors openssh-server
+sudo apt install -y curl jq lm-sensors openssh-server nftables
 ```
 
-### 2. Install Docker
-
-1. Install Docker Engine and the Compose plugin: [docs.docker.com/engine/install/ubuntu](https://docs.docker.com/engine/install/ubuntu/).
-2. Use Docker without `sudo`, then log out and back in:
-   ```bash
-   sudo usermod -aG docker "$USER"
-   ```
-3. Check: `docker compose version` → 2.20 or later.
-
-### 3. Install and connect Tailscale
+### 2. Install and connect Tailscale
 
 1. Install and log in (open the link it prints):
    ```bash
@@ -73,14 +67,14 @@ sudo apt install -y curl jq lm-sensors openssh-server
    tailscale status --json | jq -r .Self.DNSName   # note it without the final dot: <HOMELAB_DOMAIN>
    ```
 
-### 4. Never sleep
+### 3. Never sleep
 
 1. ```bash
    sudo systemctl mask sleep.target suspend.target hibernate.target hybrid-sleep.target
    ```
 2. Check: `systemctl status sleep.target` → `Loaded: masked`.
 
-### 5. Keep running with the lid closed
+### 4. Keep running with the lid closed
 
 1. ```bash
    sudo mkdir -p /etc/systemd/logind.conf.d
@@ -96,7 +90,7 @@ sudo apt install -y curl jq lm-sensors openssh-server
    ```
 2. Put the laptop on a hard surface with the vents clear.
 
-### 6. Boot without the desktop
+### 5. Boot without the desktop
 
 1. ```bash
    sudo systemctl set-default multi-user.target
@@ -106,7 +100,7 @@ sudo apt install -y curl jq lm-sensors openssh-server
 3. Check: `systemctl get-default` → `multi-user.target`.
 4. Close the lid for one minute, open it: `uptime` shows no sleep.
 
-### 7. Ethernet as the main network
+### 6. Ethernet as the main network
 
 1. Plug the cable into the router, then note the `ethernet` row's **CONNECTION** name:
    ```bash
@@ -134,7 +128,7 @@ sudo apt install -y curl jq lm-sensors openssh-server
    ping -c 3 1.1.1.1
    ```
 
-### 8. Wi-Fi as the fallback network
+### 7. Wi-Fi as the fallback network
 
 1. Connect:
    ```bash
@@ -157,7 +151,7 @@ sudo apt install -y curl jq lm-sensors openssh-server
    ```
 3. Check: unplug the Ethernet cable, wait 30 s, run `tailscale status` from another device → the laptop is online.
 
-### 9. Start only Tailscale at boot
+### 8. Start Tailscale and SSH at boot
 
 1. Tailscale starts at boot and always restarts:
    ```bash
@@ -170,28 +164,264 @@ sudo apt install -y curl jq lm-sensors openssh-server
    [Service]
    Restart=always
    RestartSec=5
+   RuntimeDirectoryPreserve=restart
    EOF
    sudo systemctl daemon-reload
    ```
-2. Docker starts on the first `docker` command instead of at boot:
-   ```bash
-   sudo systemctl disable docker.service containerd.service
-   sudo systemctl enable docker.socket
-   ```
-3. SSH on:
+   `RuntimeDirectoryPreserve=restart` keeps the folder `/run/tailscale` when tailscaled restarts. Caddy mounts that folder to reach Tailscale's socket and get its certificate; a new folder would leave Caddy on the old one.
+2. SSH on:
    ```bash
    sudo systemctl enable ssh
    ```
-4. Turn off what a server doesn't need (if listed by `systemctl list-unit-files --type=service --state=enabled`):
+3. Turn off what a server doesn't need (if listed by `systemctl list-unit-files --type=service --state=enabled`):
    ```bash
    sudo systemctl disable --now cups.service cups-browsed.service bluetooth.service ModemManager.service
    ```
-5. Reboot, then check:
-   ```bash
-   systemctl is-active tailscaled     # active
-   systemctl is-active docker         # inactive
+4. Reboot, then check: `systemctl is-active tailscaled` → `active`, and `systemctl show tailscaled -p RuntimeDirectoryPreserve` → `RuntimeDirectoryPreserve=restart`.
+5. From another tailnet device: `ssh <user>@<tailscale-ip>`.
+
+## Install Kubernetes
+
+Single-node k3s, Helm, the helm-diff plugin and helmfile. Versions used:
+
+| Tool | Version |
+|---|---|
+| k3s | `v1.36.5+k3s1` |
+| Helm | `v4.3.1` |
+| helm-diff | `v3.15.15` |
+| helmfile | `v1.8.2` |
+
+### 1. Remove Docker (only if installed)
+
+1. ```bash
+   sudo systemctl disable --now docker.socket docker.service containerd.service
+   sudo apt purge -y docker-ce docker-ce-cli containerd.io docker-buildx-plugin docker-compose-plugin docker-ce-rootless-extras
+   sudo apt autoremove -y
+   sudo rm -f /etc/apt/sources.list.d/docker.list /etc/apt/sources.list.d/docker.sources /etc/apt/keyrings/docker.asc /etc/apt/keyrings/docker.gpg
+   sudo gpasswd -d "$USER" docker
+   sudo reboot
    ```
-6. From another tailnet device: `ssh <user>@<tailscale-ip>`.
+2. Check: `command -v docker || echo gone` → `gone`.
+3. If `~/.docker/config.json` exists, drop its credential helper (Helm reads this file to pull charts):
+   ```bash
+   jq 'del(.credsStore)' ~/.docker/config.json > ~/.docker/config.json.new && mv ~/.docker/config.json.new ~/.docker/config.json
+   ```
+4. Optional, deletes the old containers and volumes for good:
+   ```bash
+   sudo du -sh /var/lib/docker /var/lib/containerd
+   sudo rm -rf /var/lib/docker /var/lib/containerd
+   ```
+
+### 2. Kernel limits
+
+```bash
+sudo tee /etc/sysctl.d/90-kubernetes.conf >/dev/null <<'EOF'
+fs.inotify.max_user_instances = 1024
+fs.inotify.max_user_watches = 524288
+EOF
+sudo sysctl --system
+sysctl fs.inotify.max_user_instances fs.inotify.max_user_watches    # 1024, 524288
+```
+
+### 3. Fixed node address
+
+1. ```bash
+   sudo nmcli connection add type dummy ifname k3s0 con-name k3s0 \
+     ipv4.method manual ipv4.addresses 10.250.0.1/32 ipv6.method disabled connection.autoconnect yes
+   sudo nmcli connection up k3s0
+   ```
+2. Check: `ip -4 addr show k3s0` → `inet 10.250.0.1/32`.
+
+### 4. Keep the Kubernetes ports off the LAN
+
+1. ```bash
+   sudo mkdir -p /etc/homelab
+   sudo tee /etc/homelab/k3s-lan-guard.nft >/dev/null <<'EOF'
+   table inet homelab_lan_guard
+   delete table inet homelab_lan_guard
+   table inet homelab_lan_guard {
+     chain input {
+       type filter hook input priority filter - 10; policy accept;
+       iifname { "lo", "tailscale0", "k3s0", "cni0", "flannel.1" } accept
+       tcp dport { 6443, 10250 } drop
+       udp dport 8472 drop
+       ip daddr 10.250.0.1 drop
+     }
+   }
+   EOF
+   sudo tee /etc/systemd/system/k3s-lan-guard.service >/dev/null <<'EOF'
+   [Unit]
+   Description=Keep the Kubernetes ports off the LAN
+   Before=k3s.service
+
+   [Service]
+   Type=oneshot
+   RemainAfterExit=yes
+   ExecStart=/usr/sbin/nft -f /etc/homelab/k3s-lan-guard.nft
+
+   [Install]
+   WantedBy=multi-user.target
+   EOF
+   sudo systemctl daemon-reload
+   sudo systemctl enable --now k3s-lan-guard
+   ```
+2. Check: `sudo nft list table inet homelab_lan_guard` prints the rules.
+3. Never `systemctl enable nftables`: its config flushes the k3s and Tailscale rules.
+4. On a server set up before the `ip daddr 10.250.0.1 drop` line existed: add it under `udp dport 8472 drop` in `/etc/homelab/k3s-lan-guard.nft` (`sudo nano`), then
+   ```bash
+   sudo systemctl restart k3s-lan-guard
+   sudo nft list table inet homelab_lan_guard    # shows ip daddr 10.250.0.1 drop
+   ```
+
+### 5. Let your account run kubectl and helm
+
+1. ```bash
+   sudo groupadd --system k3s-admin
+   sudo usermod -aG k3s-admin "$USER"
+   echo 'export KUBECONFIG=/etc/rancher/k3s/k3s.yaml' >> ~/.bashrc    # zsh: ~/.zshrc
+   ```
+2. Log out and back in.
+3. Check: `id -nG` lists `k3s-admin`; `echo $KUBECONFIG` → `/etc/rancher/k3s/k3s.yaml`.
+
+### 6. Install k3s
+
+1. Write the config:
+   ```bash
+   DOMAIN="$(tailscale status --json | jq -r '.Self.DNSName | rtrimstr(".")')"
+   TSIP="$(tailscale ip -4)"
+   ROUTER="$(ip -4 route show default | awk '{print $3; exit}')"
+   sudo mkdir -p /etc/rancher/k3s
+   echo "nameserver ${ROUTER}" | sudo tee /etc/rancher/k3s/resolv.conf
+   sudo tee /etc/rancher/k3s/config.yaml >/dev/null <<EOF
+   node-ip: 10.250.0.1
+   flannel-iface: k3s0
+   write-kubeconfig-mode: "0640"
+   write-kubeconfig-group: k3s-admin
+   secrets-encryption: true
+   resolv-conf: /etc/rancher/k3s/resolv.conf
+   disable:
+     - traefik
+     - servicelb
+   tls-san:
+     - ${DOMAIN}
+     - ${TSIP}
+   EOF
+   sudo cat /etc/rancher/k3s/config.yaml
+   ```
+   → `nameserver <router-ip>`, then the config.
+2. Install:
+   ```bash
+   cd "$(mktemp -d)"
+   curl -fsSL https://get.k3s.io -o k3s-install.sh
+   sudo INSTALL_K3S_VERSION='v1.36.5+k3s1' sh k3s-install.sh
+   ```
+3. Check, after a minute:
+   ```bash
+   kubectl get nodes -o wide          # Ready, INTERNAL-IP 10.250.0.1, v1.36.5+k3s1
+   kubectl get pods -A                # coredns, local-path-provisioner, metrics-server Running; no traefik, no svclb
+   sudo k3s secrets-encrypt status    # Encryption Status: Enabled
+   kubectl top node                   # CPU and memory figures
+   ```
+
+### 7. Docker Hub login for image pulls
+
+1. On hub.docker.com: **Account settings → Personal access tokens → Generate**, access **Read-only**. Copy it.
+2. `sudo nano /etc/rancher/k3s/registries.yaml`, paste, replace `<token>`:
+   ```yaml
+   mirrors:
+     docker.io:
+       endpoint:
+         - "https://index.docker.io/v2"
+   configs:
+     "https://index.docker.io/v2":
+       auth:
+         username: toufik142
+         password: <token>
+   ```
+3. ```bash
+   sudo chmod 600 /etc/rancher/k3s/registries.yaml
+   sudo systemctl restart k3s
+   ```
+4. Check: `sudo k3s crictl pull docker.io/library/busybox:1.36` → `Image is up to date` (a wrong token fails with `401 Unauthorized`).
+
+### 8. Install Helm
+
+1. ```bash
+   ARCH="$(dpkg --print-architecture)"; cd "$(mktemp -d)"
+   curl -fsSLO "https://get.helm.sh/helm-v4.3.1-linux-${ARCH}.tar.gz"
+   curl -fsSLO "https://get.helm.sh/helm-v4.3.1-linux-${ARCH}.tar.gz.sha256sum"
+   sha256sum -c "helm-v4.3.1-linux-${ARCH}.tar.gz.sha256sum"       # OK
+   tar -xzf "helm-v4.3.1-linux-${ARCH}.tar.gz"
+   sudo install -m 0755 "linux-${ARCH}/helm" /usr/local/bin/helm
+   ```
+2. Check: `helm version` → `v4.3.1`; `helm list -A` → column headers, no error.
+
+### 9. Install the helm-diff plugin
+
+1. Get the signing key:
+   ```bash
+   mkdir -p ~/.config/helm/keyrings
+   curl -fsSL https://github.com/databus23.gpg | gpg --dearmor > ~/.config/helm/keyrings/databus23.gpg
+   gpg --show-keys --with-fingerprint ~/.config/helm/keyrings/databus23.gpg
+   ```
+2. The fingerprint must be `C564 5EF4 7482 257A 1F80  6D2B EA17 A2A2 06AF F8CD`. Stop if it isn't.
+3. ```bash
+   ARCH="$(dpkg --print-architecture)"
+   helm plugin install "https://github.com/databus23/helm-diff/releases/download/v3.15.15/helm-diff-linux-${ARCH}.tgz" \
+     --keyring ~/.config/helm/keyrings/databus23.gpg
+   ```
+4. Check: output has `Plugin Hash Verified`; `helm plugin list` → `diff 3.15.15`.
+
+### 10. Install helmfile
+
+1. ```bash
+   ARCH="$(dpkg --print-architecture)"; cd "$(mktemp -d)"
+   curl -fsSLO "https://github.com/helmfile/helmfile/releases/download/v1.8.2/helmfile_1.8.2_linux_${ARCH}.tar.gz"
+   curl -fsSLO "https://github.com/helmfile/helmfile/releases/download/v1.8.2/helmfile_1.8.2_checksums.txt"
+   sha256sum -c --ignore-missing helmfile_1.8.2_checksums.txt    # OK
+   tar -xzf "helmfile_1.8.2_linux_${ARCH}.tar.gz" helmfile
+   sudo install -m 0755 helmfile /usr/local/bin/helmfile
+   ```
+2. Check: `helmfile version` → `1.8.2`.
+
+### 11. Check the cluster
+
+1. Pods reach the API and the internet:
+   ```bash
+   kubectl run nettest --rm -i --restart=Never --image=curlimages/curl:8.11.1 -- sh -c \
+     'curl -sk -o /dev/null -w "api %{http_code}\n" https://kubernetes.default.svc/version;
+      curl -s  -o /dev/null -w "internet %{http_code}\n" https://integrate.api.nvidia.com/v1/models'
+   ```
+   → `api 401` and `internet 200`.
+2. From another device on the home network:
+   - `nc -vz -w 3 <lan-ip> 6443` → times out
+   - `nc -vz -w 3 <tailscale-ip> 6443` → succeeded
+3. `sudo reboot`; after two minutes: `systemctl is-active k3s k3s-lan-guard` → `active` twice, `kubectl get nodes` → `Ready`.
+4. Unplug the Ethernet cable, `sudo systemctl restart k3s`, wait a minute:
+   - `kubectl get nodes -o wide` → `Ready`, `10.250.0.1`
+   - the nettest of step 1 → `internet 200`
+   - plug the cable back.
+
+### Upgrade k3s
+
+1. Pick the next version from [update.k3s.io/v1-release/channels](https://update.k3s.io/v1-release/channels) (`stable`); go up one minor version at a time.
+2. ```bash
+   cd "$(mktemp -d)"
+   curl -fsSL https://get.k3s.io -o k3s-install.sh
+   sudo INSTALL_K3S_VERSION='<version>' sh k3s-install.sh
+   ```
+3. Check: `kubectl get nodes` → `Ready`, new version.
+4. Update the version table above.
+
+### Upgrade Helm, helm-diff or helmfile
+
+1. Helm or helmfile: repeat its install step with the new version in every URL.
+2. helm-diff:
+   ```bash
+   helm plugin uninstall diff
+   ```
+   then step 3 of [Install the helm-diff plugin](#9-install-the-helm-diff-plugin) with the new version.
+3. Update the version table above.
 
 ## Protect the server against freezes
 
@@ -428,10 +658,10 @@ Every 2 hours; results in Grafana's **Server Health** dashboard (Download & Uplo
    ```bash
    sudo tee /usr/local/bin/internet-speedtest >/dev/null <<'EOF'
    #!/usr/bin/env bash
-   # internet-speedtest — measure internet speed, log it to a CSV and send it to the OTel Collector
+   # internet-speedtest — measure internet speed, log it to a CSV and send it to Alloy (OTLP)
    set -euo pipefail
 
-   OTLP_URL="http://<tailscale-ip>:4318/v1/metrics"   # BIND_ADDR + port 4318
+   OTLP_URL="http://<tailscale-ip>:4318/v1/metrics"   # Alloy's OTLP receiver
    CSV=/var/log/internet-speedtest.csv
    SPEEDTEST=${SPEEDTEST:-/snap/bin/speedtest}
 
@@ -476,7 +706,7 @@ Every 2 hours; results in Grafana's **Server Health** dashboard (Download & Uplo
    EOF
    sudo chmod +x /usr/local/bin/internet-speedtest
    ```
-3. With the stack up (`make up`), test it once (~30 s):
+3. Test it once (~30 s):
    ```bash
    sudo internet-speedtest      # Sent to Grafana: <time>,<down>,<up>,<ping>,<jitter>,<loss>
    ```
@@ -530,546 +760,13 @@ Every 2 hours; results in Grafana's **Server Health** dashboard (Download & Uplo
 
 ## Test the server
 
-Once the homelab runs ([First start](#first-start)):
-
 - [ ] `sudo reboot`, don't log in, close the lid. After 5 minutes, from a phone on mobile data with Tailscale: `ssh <user>@<tailscale-ip>` works.
-- [ ] `systemctl is-active tailscaled` → `active`; `systemctl is-active docker` → `inactive` until the first `docker` command.
-- [ ] `make up`; Grafana's **Server Health** dashboard shows temperatures.
-- [ ] Unplug the Ethernet cable for 1 minute: still reachable. Plug it back: `ip route show default` uses Ethernet.
+- [ ] `systemctl is-active tailscaled k3s k3s-lan-guard` → `active` three times; `kubectl get nodes` → `Ready`.
+- [ ] Grafana's **Server Health** dashboard shows temperatures.
+- [ ] Unplug the Ethernet cable for 1 minute: still reachable, `kubectl get nodes` → `Ready`. Plug it back: `ip route show default` uses Ethernet.
 - [ ] `sudo systemctl stop tailscaled`, wait 5 minutes: `journalctl -t tailscale-watchdog` shows "Restarting tailscaled", `tailscale status` works.
-- [ ] `make down`, then `echo c | sudo tee /proc/sysrq-trigger`: the laptop reboots by itself within a minute, Tailscale is back.
+- [ ] `echo c | sudo tee /proc/sysrq-trigger`: the laptop reboots by itself within a minute, Tailscale is back, `kubectl get nodes` → `Ready`.
 - [ ] Unplug the charger for 2 minutes: the laptop keeps running.
-
----
-
-## First start
-
-1. Get the repository:
-   ```bash
-   git clone <homelab-infra repository> && cd homelab-infra
-   ```
-2. Create `.env`:
-   - `make env`
-   - raw: `cp .env.example .env && chmod 600 .env`
-3. Generate the passwords and secrets:
-   - `make secrets`
-   - raw: `./scripts/secrets.sh`
-4. Edit `.env` (`nano .env`):
-   - `HOMELAB_DOMAIN=<HOMELAB_DOMAIN>`
-   - `BIND_ADDR=<tailscale-ip>` (`tailscale ip -4`; every port listens there only)
-   - `LLM_BASE_URL` and `LLM_API_KEY`: NVIDIA's `https://integrate.api.nvidia.com/v1` with your key, or `http://llm:8080/v1` for the local models
-   - optional: `TOOLBOX_EXTRA_ALLOWED_HOSTS="<machine>:8001"` if MCP clients use the short MagicDNS name
-   - optional: `POSTGRES_USER`, `POSTGRES_DB`, `MONGO_ROOT_USER`, `GRAFANA_ADMIN_USER`, `KEYCLOAK_ADMIN_USER`
-5. `make secrets` again → *nothing left to set by hand*.
-6. Validate:
-   - `make validate`
-   - raw: `./scripts/validate.sh`
-7. Start (the first time downloads ~5 GB):
-   - `make up`
-   - raw: `docker compose up -d --build --remove-orphans && docker compose kill -s SIGHUP prometheus alloy`
-8. Create your account (email, names, password twice):
-   - `make user-add ACCOUNT=<name>`
-   - raw: `./scripts/users.sh add <name>`
-9. Make it admin:
-   - `make user-admin ACCOUNT=<name>`
-   - raw: `./scripts/users.sh admin <name>`
-10. Verify, every line ✓:
-    - `make verify` — raw: `./scripts/verify.sh`
-    - `make health` (wait a minute after the start for Loki and Tempo)
-11. Open `https://<HOMELAB_DOMAIN>/status` on a Tailscale device and sign in.
-
-## Start, stop, restart
-
-| Scenario | make | Raw command |
-|---|---|---|
-| Start everything / apply any change | `make up` | `docker compose up -d --build --remove-orphans` |
-| Start some services | `make up S="grafana loki"` | `docker compose up -d --build --remove-orphans grafana loki` |
-| Start one group | `make up-gateway` · `up-db` · `up-kafka` · `up-obs` · `up-llm` · `up-apps` | `docker compose up -d <services of the group>` |
-| Stop everything, keep data | `make down` | `docker compose down --remove-orphans` |
-| Stop without removing | `make stop S=grafana` | `docker compose stop grafana` |
-| Start stopped containers | `make start S=grafana` | `docker compose start grafana` |
-| Restart | `make restart S=grafana` | `docker compose restart grafana` |
-| Recreate after a config change | `make recreate S=caddy` | `docker compose up -d --force-recreate caddy` |
-| Rebuild without cache | `make build S=llm-sd-exporter` | `docker compose build --no-cache llm-sd-exporter` |
-| After a server reboot | `make up` | `docker compose up -d --build --remove-orphans` |
-
-## Check the stack
-
-| Scenario | make | Raw command |
-|---|---|---|
-| Is every container healthy? | `make health` | `docker compose exec -T caddy wget -q -T 5 -O - http://<service>:<port>/<path>` (one per service) |
-| Is sign-in and data protection working? | `make verify` | `./scripts/verify.sh` |
-| What runs? | `make ps` | `docker compose ps` |
-| Why does a service fail? | `make logs S=keycloak TAIL=500` | `docker compose logs -f --tail=500 keycloak` |
-| CPU and memory | `make stats` | `docker stats` |
-| Prometheus targets | `make targets` | `docker compose exec -T caddy wget -q -O - http://prometheus:9090/api/v1/targets` |
-| Disk used by data | `make volumes` | `docker system df -v` |
-| Resolved configuration | `make config` | `docker compose config` |
-
-In a browser: `https://<HOMELAB_DOMAIN>/status`.
-
-## Update the stack
-
-**Pull a new version of this repository**
-1. `git pull`
-2. `make validate`
-3. `make up`
-4. `make verify && make health`
-
-**New image versions**
-1. Bump the `*_TAG` in `.env`, one service at a time.
-2. `make validate`
-3. `make update` — raw: `docker compose pull --ignore-buildable && docker compose up -d --build --remove-orphans`
-4. `make verify && make health`
-
-## Accounts
-
-**List accounts**
-- `make users` — raw: `./scripts/users.sh list`
-
-**Create an account**
-1. `make user-add ACCOUNT=<name>` — raw: `./scripts/users.sh add <name>`
-2. Enter email, first name, last name, then the password twice (12+ characters).
-3. Optional admin: `make user-admin ACCOUNT=<name>`.
-4. Send the person `https://<HOMELAB_DOMAIN>/`.
-
-**Set a new password for someone**
-1. `make user-password ACCOUNT=<name>` — raw: `./scripts/users.sh password <name>`
-2. Enter the new password twice.
-
-**Change your own password**
-1. Open `https://<HOMELAB_DOMAIN>:8443/realms/homelab/account` (or the **Account** tile in homelab-ui).
-2. **Account security → Signing in → Password → Update**.
-
-**A password expired (90 days)**
-1. Sign in as usual.
-2. Enter a new password on the **Update password** page.
-
-**Give / take the admin role**
-- give: `make user-admin ACCOUNT=<name>` — raw: `./scripts/users.sh admin <name>`
-- take: `make user-unadmin ACCOUNT=<name>` — raw: `./scripts/users.sh unadmin <name>`
-- The person signs out and in again.
-
-**Block an account for a while**
-1. `make user-disable ACCOUNT=<name>` — raw: `./scripts/users.sh disable <name>`
-2. To end its open sessions now too: `make sessions-revoke`.
-3. Later: `make user-enable ACCOUNT=<name>` — raw: `./scripts/users.sh enable <name>`
-
-**Unlock after too many wrong passwords**
-- `make user-unlock ACCOUNT=<name>` — raw: `./scripts/users.sh unlock <name>`
-
-**Remove an account**
-1. `make backup-postgres` (to keep its Tasker data restorable).
-2. `make user-remove ACCOUNT=<name>` — raw: `./scripts/users.sh remove <name>`
-3. Type the account name to confirm.
-4. Answer whether to delete its Tasker workflows and favorites.
-5. `make sessions-revoke` to end its open sessions now.
-
-**Sign everyone out now**
-- `make sessions-revoke`
-- raw:
-  ```bash
-  ./scripts/secrets.sh --rotate OAUTH2_PROXY_COOKIE_SECRET
-  docker compose up -d --force-recreate oauth2-proxy
-  ./scripts/users.sh logout-all
-  ```
-
-**Sign out yourself**
-- **Sign out** in homelab-ui's left sidebar, or open `https://<HOMELAB_DOMAIN>/oauth2/sign_out?rd=%2F`.
-
-## Secrets and passwords
-
-**Fill missing secrets**
-- `make secrets` — raw: `./scripts/secrets.sh`
-
-**Rotate a gateway secret**
-1. `./scripts/secrets.sh --rotate <NAME>` — `<NAME>` is one of `OAUTH2_PROXY_COOKIE_SECRET`, `OAUTH2_PROXY_CLIENT_SECRET`, `GRAFANA_OIDC_CLIENT_SECRET`, `TASKER_GATEWAY_SECRET`, `LLM_GATEWAY_API_KEY`
-2. `make up`
-3. After `LLM_GATEWAY_API_KEY`: update the scripts and apps that call the LLM API.
-
-**Check the database passwords in `.env`**
-- `make db-passwords-check` — raw: `./scripts/db-passwords.sh check`
-
-**Change the PostgreSQL password**
-1. Set the new `POSTGRES_PASSWORD` in `.env` (letters and digits).
-2. `make postgres-password-sync` — raw: `./scripts/db-passwords.sh postgres-sync`
-3. `make up`
-
-**Change the MongoDB password**
-1. Set the new `MONGO_ROOT_PASSWORD` in `.env`.
-2. `make mongo-password-sync` — raw: `./scripts/db-passwords.sh mongo-sync` (asks the current password)
-3. `make up`
-
-**Change `POSTGREST_PASSWORD` or `KEYCLOAK_DB_PASSWORD`**
-1. Set the new value in `.env`.
-2. `make up`
-
-**Change Grafana's local admin password**
-1. ```bash
-   docker compose exec grafana grafana cli admin reset-admin-password '<new password>'
-   ```
-2. Set the same value as `GRAFANA_ADMIN_PASSWORD` in `.env`.
-
-**Change Keycloak's admin password**
-1. Run (first prompt: current password, second: new one):
-   ```bash
-   docker compose exec keycloak bash -c 'kc=/opt/keycloak/bin/kcadm.sh; cfg=/tmp/kcadm-pw.config; trap "rm -f $cfg" EXIT; $kc config credentials --config $cfg --server http://localhost:8080 --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME" && $kc set-password --config $cfg -r master --username "$KC_BOOTSTRAP_ADMIN_USERNAME"'
-   ```
-2. Set the new value as `KEYCLOAK_ADMIN_PASSWORD` in `.env`.
-3. `make up`
-4. `make users` works → done.
-
-## Database shells
-
-| Scenario | make | Raw command |
-|---|---|---|
-| psql on the homelab database | `make psql` | `docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'` |
-| psql on the accounts database | — | `docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d keycloak'` |
-| mongosh | `make mongosh` | `docker compose exec mongodb sh -c 'mongosh -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin'` |
-| Shell in a container | `make sh S=kafka` | `docker compose exec kafka sh` |
-
-**Connect an app:** PostgreSQL `<HOMELAB_DOMAIN>:5432`; MongoDB `mongodb://<user>:<password>@<HOMELAB_DOMAIN>:27017/?authSource=admin`; from a container of the stack: `postgres:5432`, `mongodb:27017`.
-
-## Database migrations
-
-**Add a migration**
-1. `make backup-postgres`
-2. Create the file:
-   - `make migration-new NAME=add_workflow_tags`
-   - raw: create `repository/postgres/migrations/<next number>_add_workflow_tags.sql` with the lines `-- migrate:up` and `-- migrate:down`
-3. Write the change under `-- migrate:up` and its undo under `-- migrate:down`; end both with `NOTIFY pgrst, 'reload schema';` when Tasker's API uses the change:
-   ```sql
-   -- migrate:up
-   ALTER TABLE tasker.workflows ADD COLUMN tags text[] NOT NULL DEFAULT '{}';
-   NOTIFY pgrst, 'reload schema';
-
-   -- migrate:down
-   ALTER TABLE tasker.workflows DROP COLUMN tags;
-   NOTIFY pgrst, 'reload schema';
-   ```
-4. `make validate`
-5. Apply:
-   - `make migrate`
-   - raw: `docker compose run --rm db-migrate migrate && docker compose kill -s SIGUSR1 postgrest`
-6. Check:
-   - `make migrate-status`
-   - raw: `docker compose run --rm db-migrate status`
-7. Commit the file.
-
-**Undo the latest migration**
-1. `make backup-postgres`
-2. `make migrate-rollback` — raw: `docker compose run --rm db-migrate rollback`
-3. Type `rollback` to confirm.
-4. `make migrate-status`
-
-**Fix a migration that already ran**
-1. Don't edit it.
-2. Add a new migration that corrects it (steps above).
-
-More on the files: [repository/postgres/MIGRATIONS.md](repository/postgres/MIGRATIONS.md).
-
-## Backups and restores
-
-**Back up everything**
-1. `make backup` — raw: `make backup-postgres && make backup-mongo`
-2. Copy `backups/` off the server.
-
-| Scenario | make | Raw command |
-|---|---|---|
-| PostgreSQL + accounts | `make backup-postgres` | `docker compose exec -T postgres sh -c 'pg_dump -U "$POSTGRES_USER" -Fc "$POSTGRES_DB"' > backups/postgres_<date>.dump` and the same with `keycloak` → `backups/keycloak_<date>.dump` |
-| MongoDB | `make backup-mongo` | `docker compose exec -T mongodb sh -c 'mongodump -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --archive --gzip --quiet' > backups/mongo_<date>.archive` |
-
-**Restore the homelab database**
-1. `make restore-postgres FILE=backups/postgres_<date>.dump`
-   - raw: `docker compose exec -T postgres sh -c 'pg_restore -U "$POSTGRES_USER" -d "$POSTGRES_DB" --clean --if-exists' < backups/postgres_<date>.dump`
-2. Type `restore`.
-3. `make restart S=postgrest`
-
-**Restore the accounts**
-1. `make restore-postgres FILE=backups/keycloak_<date>.dump DB=keycloak`
-   - raw: same with `-d keycloak`
-2. Type `restore`.
-3. `make restart S=keycloak`
-
-**Restore MongoDB**
-1. `make restore-mongo FILE=backups/mongo_<date>.archive`
-   - raw: `docker compose exec -T mongodb sh -c 'mongorestore -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin --archive --gzip --drop' < backups/mongo_<date>.archive`
-2. Type `restore`.
-
-## Gateway
-
-**Check the HTTPS certificate**
-1. `curl -sS https://<HOMELAB_DOMAIN>/healthz` → `OK`
-2. If not: `make logs S=caddy`.
-
-**Change the domain**
-1. Set `HOMELAB_DOMAIN` in `.env`.
-2. `make validate`
-3. `make up`
-4. `make verify`
-5. Everyone signs in again at the new address.
-
-**Apply a Caddyfile change**
-1. Edit `gateway/caddy/Caddyfile`.
-2. `make validate`
-3. `make recreate S=caddy` — raw: `docker compose up -d --force-recreate caddy`
-
-**Change the password policy, lockout or a client**
-1. Edit `gateway/keycloak/sync.sh`.
-2. `make up` — raw: `docker compose up -d --build --remove-orphans` (runs `keycloak-sync`)
-3. `make logs S=keycloak-sync`
-
-**Call the LLM API from another machine**
-```bash
-curl https://<HOMELAB_DOMAIN>:8090/v1/models -H "Authorization: Bearer $LLM_GATEWAY_API_KEY"
-```
-
-**Open the tools**
-- The list of URLs: [README → Access](README.md#access), or the Status page.
-
-## LLM and agent
-
-| Scenario | make | Raw command |
-|---|---|---|
-| Is it up, which models | `make llm-status` | `docker compose exec -T caddy wget -q -O - http://llm:8080/v1/models` |
-| Models loaded now | `make llm-running` | `python3 ai/llm/test.py running https://<HOMELAB_DOMAIN>:8090` |
-| Ask a question | `make llm-ask M=qwen3-8b Q="Hello"` | `python3 ai/llm/test.py ask https://<HOMELAB_DOMAIN>:8090 qwen3-8b "Hello"` |
-| Logs | `make llm-logs` | `docker compose logs -f --tail=200 llm` |
-| Free its RAM | `make llm-down` | `docker compose stop llm` |
-| Start it again | `make up-llm` | `docker compose up -d llm` |
-| Download models ahead | — | `./scripts/download_models.sh --list` · `./scripts/download_models.sh qwen3-14b` · `./scripts/download_models.sh --all` |
-| Start agent, toolbox, MCP Inspector, UI | `make up-apps` | `docker compose up -d agent-toolbox agent-runtime mcp-inspector homelab-ui` |
-| Stop them | `make down-apps` | `docker compose stop agent-toolbox agent-runtime mcp-inspector homelab-ui` |
-| Agent logs | `make logs S="agent-runtime agent-toolbox"` | `docker compose logs -f --tail=200 agent-runtime agent-toolbox` |
-
-**Chat with the agent**
-1. Open `https://<HOMELAB_DOMAIN>/agent` (homelab-ui → **Agent**).
-
-**Call the agent API from a tailnet device**
-1. API docs: `http://<HOMELAB_DOMAIN>:8000/docs` (needs `WEB_DOCS=true`).
-2. Health: `curl http://<HOMELAB_DOMAIN>:8000/actuator/health`
-
-**Connect an MCP client to the toolbox from a tailnet device**
-1. Server URL: `http://<HOMELAB_DOMAIN>:8001/mcp`, transport **Streamable HTTP**.
-2. Using another name (e.g. `<machine>:8001`)? Add it to `TOOLBOX_EXTRA_ALLOWED_HOSTS` in `.env`, then `make up S=agent-toolbox`.
-
-**List and try the agent's tools (agent-toolbox)**
-1. Open `https://<HOMELAB_DOMAIN>:6274` (homelab-ui → **MCP Inspector**) and sign in.
-2. Pick **agent-toolbox** → **Connect**.
-3. **Tools** → **List tools** → pick a tool → fill its inputs → **Run tool**.
-
-**Update the MCP Inspector**
-1. Set `MCP_INSPECTOR_TAG` in `.env` (releases: [github.com/modelcontextprotocol/inspector/releases](https://github.com/modelcontextprotocol/inspector/releases)).
-2. `make pull S=mcp-inspector && make up S=mcp-inspector`
-   - raw: `docker compose pull mcp-inspector && docker compose up -d mcp-inspector`
-3. `make verify`
-
-**Add a model**
-1. Add it to `ai/llm/config.yml` (see [ai/llm/README.md](ai/llm/README.md)).
-2. `./scripts/download_models.sh <model>`
-3. `make recreate S=llm`
-4. `make llm-status`
-
-## Kafka
-
-| Scenario | make | Raw command |
-|---|---|---|
-| List topics | `make topics` | `docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list` |
-| Create a topic | `make topic-create TOPIC=demo PARTITIONS=3` | `docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --if-not-exists --topic demo --partitions 3 --replication-factor 1` |
-| Describe a topic | `make topic-describe TOPIC=demo` | `docker compose exec kafka /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --describe --topic demo` |
-| Read a topic | `make consume TOPIC=demo` | `docker compose exec kafka /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic demo --from-beginning` |
-| Consumer groups and lag | `make groups` | `docker compose exec kafka /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --all-groups` |
-
-**Connect an app from another machine**
-1. Set `KAFKA_EXTERNAL_HOST=<HOMELAB_DOMAIN>` in `.env`.
-2. `make up S=kafka`
-3. Bootstrap server: `<HOMELAB_DOMAIN>:9094` (containers: `kafka:9092`).
-
-## Observability
-
-**Send your app's telemetry to Grafana**
-1. Add to its compose service:
-   ```yaml
-   environment:
-     OTEL_SERVICE_NAME: my-service
-     OTEL_EXPORTER_OTLP_ENDPOINT: http://otel-collector:4318   # another machine: http://<HOMELAB_DOMAIN>:4318
-     OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
-   labels:
-     homelab.logs.otlp: "true"   # only if it sends its logs over OTLP
-   ```
-2. `make up S=my-service`
-3. Grafana → **Explore** → Tempo / Loki / Prometheus, `service_name = my-service`.
-
-**Apply a config change**
-
-| File | make | Raw command |
-|---|---|---|
-| `observability/metrics/prometheus/prometheus.yml` | `make reload-prometheus` | `docker compose kill -s SIGHUP prometheus` |
-| `observability/collectors/alloy/config.alloy` | `make reload-alloy` | `docker compose kill -s SIGHUP alloy` |
-| Loki, Tempo, OTel Collector config | `make recreate S=loki` | `docker compose up -d --force-recreate loki` |
-| Grafana dashboard JSON | `make restart S=grafana` | `docker compose restart grafana` |
-
-Run `make validate` before each.
-
-**Keep a dashboard made in Grafana**
-1. Dashboard → **Export → Export as JSON** → download.
-2. Save it in `observability/dashboards/grafana/dashboards/<name>.json`.
-3. `make restart S=grafana`
-4. Commit the file.
-
-**Add an alert**
-1. Grafana → **Alerting → Contact points → Add contact point**; test it.
-2. **Alerting → Alert rules → New alert rule**; pick a query, condition, pending period and the contact point. Examples:
-
-| Alert | Query | Condition | Pending |
-|---|---|---|---|
-| CPU too hot | `max(node_hwmon_temp_celsius)` | above 90 | 5m |
-| On battery | `max(node_power_supply_online{power_supply!~"BAT.*"})` | below 1 | 2m |
-| Battery low | `min(node_power_supply_capacity{power_supply=~"BAT.*"})` | below 30 | 1m |
-| Disk almost full | `100 * (1 - node_filesystem_avail_bytes{mountpoint="/"} / node_filesystem_size_bytes{mountpoint="/"})` | above 90 | 15m |
-| Server rebooted | `changes(node_boot_time_seconds[15m])` | above 0 | 0s |
-
-**Change retention**
-- Prometheus: `PROMETHEUS_RETENTION_TIME` / `_SIZE` in `.env`, then `make up S=prometheus`.
-- Loki: `retention_period` in `observability/logs/loki/config.yml`, then `make recreate S=loki`.
-- Tempo: `block_retention` in `observability/traces/tempo/config.yml`, then `make recreate S=tempo`.
-
-## Publish and deploy homelab-ui
-
-**On your Mac, in the homelab-ui repository**
-1. `make check` — raw: `npx prettier --check . && npx tsc -p tsconfig.app.json --noEmit && npx ng test --watch=false`
-2. `docker login`
-3. `make docker_publish` (or `make docker_publish TAG=1.4.0`)
-   - raw: `docker buildx build --platform linux/amd64,linux/arm64 -f devops/docker/Dockerfile -t toufik142/homelab-ui:latest --push .`
-
-**On the server**
-1. Pinned version only: `HOMELAB_UI_TAG=1.4.0` in `.env`.
-2. `make pull S=homelab-ui && make up S=homelab-ui`
-   - raw: `docker compose pull homelab-ui && docker compose up -d homelab-ui`
-3. Open `https://<HOMELAB_DOMAIN>/status` and reload the page.
-
-**Roll back**
-1. `HOMELAB_UI_TAG=<previous tag>` in `.env`.
-2. `make pull S=homelab-ui && make up S=homelab-ui`
-
-## Add a service
-
-1. Create `<group>/<service>/compose.yml` (`gateway`, `repository`, `message_broker`, `observability/<metrics|logs|traces|collectors|dashboards>`, `ai`, `apps`).
-2. Add it to `include:` in `compose.yml`.
-3. Add `<SERVICE>_TAG` to `.env.example` and `.env`; set `mem_limit`, `cpus` and the `logging` block like the other services.
-4. Web interface — don't publish its port; in `gateway/caddy/Caddyfile` add:
-   ```
-   {$HOMELAB_DOMAIN}:<port> {
-   	import signed_in_tool <service>:<port>
-   }
-   ```
-   and the port in `gateway/caddy/compose.yml`.
-5. Health — in the `Caddyfile` under `/api/*`: `import health_route <service> <service>:<port> <health path>`; in the `Makefile`: add it to `HEALTH_INTERNAL`.
-6. Status page — in homelab-ui: add it to `STACK_SERVICES` (`src/app/features/status/domain/stack-services.ts`), then [publish the UI](#publish-and-deploy-homelab-ui).
-7. Metrics — add a scrape job in `observability/metrics/prometheus/prometheus.yml`.
-8. Add it to [README.md](README.md).
-9. `make validate && make up && make verify && make health`
-
-## Troubleshooting
-
-**`make up` stops at `db-migrate`, log says `password authentication failed`**
-1. `make db-passwords-check`
-2. `make postgres-password-sync`
-3. `make up`
-
-**`keycloak-sync` failed**
-1. `make logs S=keycloak-sync`
-2. `docker compose logs --tail=100 keycloak`
-3. Wrong admin password → [Change Keycloak's admin password](#secrets-and-passwords), else `make up` again.
-
-**`https://<HOMELAB_DOMAIN>` doesn't open, or the certificate is refused**
-1. The device is on Tailscale: `tailscale status`.
-2. Tailscale admin console → **DNS** → HTTPS Certificates on.
-3. `tailscale status --json | jq -r .Self.DNSName` = `HOMELAB_DOMAIN` (without the final dot).
-4. `make logs S=caddy`
-
-**Every page sends you back to the sign-in**
-1. `timedatectl` → the clock is synchronized.
-2. `make recreate S=oauth2-proxy`
-3. Clear the browser's cookies for `<HOMELAB_DOMAIN>`.
-
-**"Account is temporarily disabled"**
-- `make user-unlock ACCOUNT=<name>`, or wait 15 minutes.
-
-**`make health`: Loki or Tempo ✗ right after a start**
-- Wait one minute, `make health` again.
-
-**Status page: a service is *Not ready***
-1. `make ps`
-2. `make logs S=<service>`
-3. `make restart S=<service>`
-
-**Status page: everything *Unknown***
-1. Open it at `https://<HOMELAB_DOMAIN>/status` (not from `npm start`).
-2. `make logs S=prometheus`
-
-**A container exits with `exec format error`**
-1. Publish the image for both platforms (`make docker_publish` in homelab-ui).
-2. `make pull S=<service> && make up S=<service>`
-
-**MCP Inspector: the page answers 403, or `/api` calls fail with 403**
-1. `HOMELAB_DOMAIN` in `.env` is the address in the browser.
-2. `make recreate S=mcp-inspector` (it reads `HOMELAB_DOMAIN` at start).
-3. `make logs S=mcp-inspector`
-
-**MCP Inspector: Connect to agent-toolbox fails**
-1. `make health` → agent-toolbox ✓.
-2. `make logs S=agent-toolbox` → look for `Invalid Host header` or `Invalid Origin header`.
-3. `make verify` → "the MCP Inspector reaches agent-toolbox" ✓.
-
-**`make user-*` says `No account named …`**
-- `make users`
-
-**The laptop sleeps with the lid closed**
-1. `systemctl status sleep.target` → masked.
-2. `cat /etc/systemd/logind.conf.d/server.conf` → exists.
-3. In the BIOS: disable any "sleep on lid close".
-
-**The laptop rebooted on its own**
-```bash
-journalctl -b -1 -e                  # end of the previous boot
-journalctl -t tailscale-watchdog     # reboots by the watchdog
-last -x reboot | head
-```
-
-**Tailscale is logged out after a reboot**
-1. `sudo tailscale up`
-2. Admin console → the laptop → **Disable key expiry**.
-
-**The laptop reboots in a loop**
-1. Within 5 minutes of boot:
-   ```bash
-   sudo systemctl disable --now tailscale-watchdog.timer
-   sudo rm /etc/systemd/system.conf.d/watchdog.conf /etc/sysctl.d/99-server-autoreboot.conf
-   sudo reboot
-   ```
-2. `journalctl -b -1 -e`
-
-**No internet speed data in Grafana**
-1. `sudo internet-speedtest` with the stack up.
-2. `Stack not reachable` → `docker port otel-collector` shows 4318; `make logs S=otel-collector`.
-3. Prometheus (`https://<HOMELAB_DOMAIN>:9090/query`): `{__name__=~"internet.*"}`.
-
-**No temperatures in Grafana**
-1. `sensors` shows nothing → `sudo sensors-detect --auto`, reboot.
-2. Prometheus: `node_hwmon_temp_celsius`.
-
-## Reset the homelab
-
-Deletes all data: databases, accounts, metrics, logs, traces, Kafka, models, agent files.
-
-1. `make backup` (if anything is worth keeping)
-2. `make clean`, type `delete`
-   - raw: `docker compose down --remove-orphans --volumes`
-3. `docker volume ls -q | grep '^homelab_'` → nothing.
-4. `mv .env .env.old`
-5. Follow [First start](#first-start).
-6. `rm .env.old`
 
 ## Undo the server setup
 
@@ -1081,8 +778,15 @@ sudo rm -f /etc/systemd/logind.conf.d/server.conf
 # Desktop
 sudo systemctl set-default graphical.target
 
-# Docker at boot
-sudo systemctl enable docker.service containerd.service
+# Kubernetes (deletes every pod and volume)
+/usr/local/bin/k3s-uninstall.sh
+sudo systemctl disable --now k3s-lan-guard
+sudo rm -f /etc/systemd/system/k3s-lan-guard.service /etc/sysctl.d/90-kubernetes.conf
+sudo rm -rf /etc/homelab /etc/rancher
+sudo nmcli connection delete k3s0
+sudo rm -f /usr/local/bin/helm /usr/local/bin/helmfile
+rm -rf ~/.config/helm ~/.local/share/helm ~/.cache/helm
+sudo groupdel k3s-admin
 
 # Freeze protection
 sudo systemctl disable --now tailscale-watchdog.timer
@@ -1107,39 +811,646 @@ sudo systemctl daemon-reload
 sudo reboot
 ```
 
+---
+
+## Set up GitHub
+
+Once. Charts and images must be public, so the server pulls them without a login.
+
+**kube-charts (on your Mac)**
+1. On github.com: **New repository** `kube-charts`, **Public**, nothing else.
+2. ```bash
+   cd ~/SandBox/kube-charts
+   git init -b main
+   git add .
+   git commit -m "feat: homelab charts"
+   git remote add origin git@github.com:s-toufik/kube-charts.git
+   git push -u origin main
+   ```
+3. **Actions → Charts**: CHECK and PUBLISH are green.
+4. [github.com/s-toufik?tab=packages](https://github.com/s-toufik?tab=packages) → `charts/app` → **Package settings → Change visibility → Public**. Same for `charts/pg-cluster`.
+5. Check on the server: `helm show chart oci://ghcr.io/s-toufik/charts/app --version 0.1.0` → `name: app`.
+
+**Each app repository: homelab-ui, agent-toolbox, agent-runtime**
+1. **Settings → Environments → production → Deployment branches and tags**: if it is restricted, **Add deployment branch or tag rule** → **Tag** `v*`.
+2. Merge the release to `main`, then tag it (on your Mac, in the app repository):
+   ```bash
+   git tag v1.0.0
+   git push origin v1.0.0
+   ```
+3. **Actions**: PUBLISH and CHART are green.
+4. Packages → `charts/<app>` → **Change visibility → Public**.
+5. Check on the server: `helm show chart oci://ghcr.io/s-toufik/charts/<app> --version 1.0.0` → `name: <app>`.
+
+## First deploy
+
+1. Get the repository:
+   ```bash
+   git clone git@github.com:s-toufik/homelab-infra.git && cd homelab-infra
+   git switch feature/kube
+   ```
+2. Write this server's name and address:
+   - `make local`
+   - raw: `./scripts/local.sh`
+3. Create the passwords and keys:
+   - `make secrets`
+   - raw: `./scripts/secrets.sh`
+4. Type NVIDIA's API key (`nvapi-…`), for the agent's NVIDIA models; the homelab's own models need none:
+   - `make secret-set SECRET=agent-runtime KEY=llm-api-key`
+   - raw: `./scripts/secrets.sh set agent-runtime llm-api-key`
+5. Type the Slack app's bot token (`xoxb-…`) notification-service posts with:
+   - `make secret-set SECRET=notification-slack KEY=bot-token`
+   - raw: `./scripts/secrets.sh set notification-slack bot-token`
+6. Type the mail server notification-service sends with, one key at a time (`host`, `username`, `password`, `sender`, `default-recipient`: where a card without `to` writes, `allowed-recipients`: comma-separated addresses or `@domains` it may write to, empty for any):
+   - `make secret-set SECRET=notification-smtp KEY=<key>`
+   - raw: `./scripts/secrets.sh set notification-smtp <key>`
+7. Create the backups folder (root only):
+   ```bash
+   sudo install -d -m 0700 /var/backups/homelab
+   ```
+8. Check:
+   - `make validate`
+   - raw: `./scripts/validate.sh`
+9. Deploy everything (the first time ~10 minutes: images download, PostgreSQL starts):
+   - `make apply`
+   - raw: `helmfile apply`
+10. Create your account (email, names, password twice):
+   - `make user-add ACCOUNT=<name>`
+   - raw: `./scripts/users.sh add <name>`
+11. Make it admin:
+   - `make user-admin ACCOUNT=<name>`
+   - raw: `./scripts/users.sh admin <name>`
+12. Verify, every line ✓:
+   - `make verify`
+   - raw: `./scripts/verify.sh`
+13. Open `https://<HOMELAB_DOMAIN>/` on a Tailscale device and sign in.
+
+## Deploy
+
+**See what would change**
+- `make diff` (or `R=<release>`, or `G=<group>`, or `S=agents` for every agent)
+- raw: `helmfile diff` (`helmfile -l name=<release> diff`, `helmfile -l group=<group> diff`)
+
+**Apply it**
+- everything (the release train): `make apply` — raw: `helmfile apply`
+- one release: `make apply R=<release>` — raw: `helmfile -l name=<release> apply`
+- one group (`platform`, `repository`, `message-broker`, `observability`, `gateway`, `llm`, `apps`): `make apply G=<group>` — raw: `helmfile -l group=<group> apply`
+- every agent (`agent-<name>`, scope `agents`): `make apply S=agents` — raw: `helmfile -l scope=agents apply`
+
+**Re-run a release's deploy jobs without a change** (e.g. Keycloak's realm sync)
+- `make sync R=<release>`
+- raw: `helmfile -l name=<release> sync`
+
+**After editing a config file** (`gateway/caddy/Caddyfile`, `gateway/keycloak/sync.sh`, any `values.yaml.gotmpl`)
+1. `make validate`
+2. `make diff R=<release>`
+3. `make apply R=<release>` (the pod restarts with the new file)
+
+## Release an app
+
+**On your Mac, in the app repository**
+1. Merge to `main` what goes in the release.
+2. Tag it:
+   ```bash
+   git tag v<X.Y.Z>
+   git push origin v<X.Y.Z>
+   ```
+3. **Actions**: RELEASE TARGET says `release`; PUBLISH (images `toufik142/<app>:<X.Y.Z>` and `:latest`) and CHART (`oci://ghcr.io/s-toufik/charts/<app>:<X.Y.Z>`) are green.
+
+**In homelab-infra**
+4. Set the version in `environments/versions.yaml` (`apps.homelabUi`, `apps.agentToolbox` or `apps.agentRuntime`), commit, push.
+
+**On the server**
+5. `git pull`
+6. `make diff R=<release>` — raw: `helmfile -l name=<release> diff`
+7. `make apply R=<release>` — raw: `helmfile -l name=<release> apply`
+8. `make status` → the pod is `Running`; open the app.
+
+**A pre-release image** (tried by hand, never deployed)
+1. `git switch develop && git pull`
+2. `git tag v<X.Y.Z>-rc.<N>`
+3. `git push origin v<X.Y.Z>-rc.<N>`
+4. **Actions**: RELEASE TARGET says `prerelease`; PUBLISH (images `toufik142/<app>:<X.Y.Z>-rc.<N>` and `:dev`) is green; no CHART.
+
+**A release train** (several apps at once)
+1. Steps 1–3 in each app repository.
+2. Every new version in `environments/versions.yaml`, one commit.
+3. On the server: `git pull`, `make diff`, `make apply`.
+
+## Move Tasker from PostgREST to tasker-service (once)
+
+On a homelab deployed before tasker-service existed. Every tag `environments/versions.yaml` pins must be published first ([Release an app](#release-an-app)): tasker-service `v1.0.0`, notification-service `v0.2.0`, homelab-ui `v2.12.0`, agent-runtime `v2.4.7`.
+
+1. `git pull`
+2. `make secrets` — raw: `./scripts/secrets.sh` → `pg-role-tasker-service`, `pg-role-notification-service` and `notification-gateway` created; `notification-slack` and `notification-smtp` listed as yours to type.
+3. Type the Slack bot token:
+   - `make secret-set SECRET=notification-slack KEY=bot-token`
+   - raw: `./scripts/secrets.sh set notification-slack bot-token`
+4. Type each `notification-smtp` key (`host`, `username`, `password`, `sender`, `default-recipient`, `allowed-recipients`):
+   - `make secret-set SECRET=notification-smtp KEY=<key>`
+   - raw: `./scripts/secrets.sh set notification-smtp <key>`
+5. `make validate` — raw: `./scripts/validate.sh`
+6. `make apply R=postgres` — raw: `helmfile -l name=postgres apply` → roles `tasker_service` and `notification_service` exist.
+7. `helm -n homelab uninstall postgrest` → the Tasker PostgREST is gone (`postgrest-issues` stays).
+8. `make migrate` — raw: `helmfile -l name=db-migrate sync` → migrations 013 to 015 applied; saved workflows and favorites now hold cards.
+9. `make apply R=caddy` — raw: `helmfile -l name=caddy apply`
+10. `make apply G=apps` — raw: `helmfile -l group=apps apply` → `tasker-service` and `notification-service` Running.
+11. `make verify` — raw: `./scripts/verify.sh` → every Tasker and notification line ✓.
+
+## Roll back
+
+**Right away**
+1. `make releases` — raw: `helm list -A` (current revision of each release)
+2. `make rollback R=<release>` — raw: `helm -n homelab rollback <release>`
+3. In `environments/versions.yaml`, set the previous version back, commit, push (otherwise the next `make apply` upgrades again).
+
+**To a chosen version**
+1. That version in `environments/versions.yaml`.
+2. `make apply R=<release>`
+
+## Change a chart
+
+**On your Mac, in kube-charts**
+1. Edit the chart; raise its `version` in `charts/<chart>/Chart.yaml` (e.g. `0.1.0` → `0.1.1`).
+2. Check:
+   - `make check`
+   - raw: `./scripts/check.sh`
+3. Commit and push to `main`. **Actions → Charts**: PUBLISH is green.
+
+**In homelab-infra**
+4. The new version in `environments/versions.yaml` (`charts.app` or `charts.pgCluster`), commit, push.
+
+**On the server**
+5. `git pull`, `make diff`, `make apply`.
+
+Apps get the new `app` chart with their next release (their CI builds on the latest one).
+
+## Check the homelab
+
+- Pods: `make status` (or `make ps`) — raw: `kubectl -n homelab get pods -o wide`
+- Everything, every line ✓: `make verify` — raw: `./scripts/verify.sh`
+- Releases and versions: `make releases` — raw: `helm list -A`
+- Logs: `make logs R=<release>` — raw: `kubectl -n homelab logs -f --tail=200 -l app.kubernetes.io/instance=<release> --all-containers --prefix` (PostgreSQL: `-l cnpg.io/cluster=postgres`)
+- Why a pod doesn't start: `make events` — raw: `kubectl -n homelab get events --sort-by=.lastTimestamp | tail -n 40`
+- CPU and memory: `make top` — raw: `kubectl -n homelab top pods`
+
+## Accounts
+
+**List accounts**
+- `make users` — raw: `./scripts/users.sh list`
+
+**Create an account**
+1. `make user-add ACCOUNT=<name>` — raw: `./scripts/users.sh add <name>`
+2. Enter email, first name, last name, then the password twice (12+ characters).
+3. Optional admin: `make user-admin ACCOUNT=<name>`.
+4. Send the person `https://<HOMELAB_DOMAIN>/`.
+
+**Give someone access to a page**
+1. `make user-grant ACCOUNT=<name> PAGE=<page id>` — raw: `./scripts/users.sh grant <name> <page id>`
+2. Page ids: `cat gateway/keycloak/pages.txt`.
+3. Or in homelab-ui: **People → Access**, tick the box.
+
+**Take a page away**
+- `make user-revoke ACCOUNT=<name> PAGE=<page id>` — raw: `./scripts/users.sh revoke <name> <page id>`
+
+**Add a page that can be given**
+1. Add its id to `gateway/keycloak/pages.txt`.
+2. `make apply R=keycloak` — raw: `helmfile -l name=keycloak apply`
+
+**Set a new password for someone**
+1. `make user-password ACCOUNT=<name>` — raw: `./scripts/users.sh password <name>`
+2. Enter the new password twice.
+
+**Change your own password**
+1. Open `https://<HOMELAB_DOMAIN>:8443/realms/homelab/account` (or the **Account** tile in homelab-ui).
+2. **Account security → Signing in → Password → Update**.
+
+**A password expired (90 days)**
+1. Sign in as usual.
+2. Enter a new password on the **Update password** page.
+
+**Give / take the admin role**
+- give: `make user-admin ACCOUNT=<name>` — raw: `./scripts/users.sh admin <name>`
+- take: `make user-unadmin ACCOUNT=<name>` — raw: `./scripts/users.sh unadmin <name>`
+- The person signs out and in again.
+- What it opens: homelab-ui's Kubernetes page, Headlamp (`:4466`), Kafka changes (topics, messages), unloading a model, Grafana's Admin role.
+
+**Block an account for a while**
+1. `make user-disable ACCOUNT=<name>` — raw: `./scripts/users.sh disable <name>`
+2. To end its open sessions now too: `make sessions-revoke`.
+3. Later: `make user-enable ACCOUNT=<name>` — raw: `./scripts/users.sh enable <name>`
+
+**Unlock after too many wrong passwords**
+- `make user-unlock ACCOUNT=<name>` — raw: `./scripts/users.sh unlock <name>`
+
+**Remove an account**
+1. `make backup` (to keep its Tasker data restorable).
+2. `make user-remove ACCOUNT=<name>` — raw: `./scripts/users.sh remove <name>`
+3. Type the account name to confirm.
+4. Answer whether to delete its Tasker data (workflows, favorites, tasks, runs) and notifications.
+5. `make sessions-revoke` to end its open sessions now.
+
+**Sign everyone out now**
+- `make sessions-revoke`
+- raw:
+  ```bash
+  ./scripts/secrets.sh rotate oauth2-proxy cookie-secret
+  ./scripts/users.sh logout-all
+  ```
+
+**Sign out yourself**
+- **Sign out** in homelab-ui's left sidebar, or open `https://<HOMELAB_DOMAIN>/oauth2/sign_out?rd=%2F`.
+
+## Secrets
+
+Kubernetes Secrets in namespace `homelab`, encrypted on disk by k3s. Never in git, never on a command line.
+
+**Create what is missing** (safe to re-run)
+- `make secrets` — raw: `./scripts/secrets.sh`
+
+**List them** (names and keys, no values)
+- `make secrets-list` — raw: `./scripts/secrets.sh list`
+
+**Show their values** (every password and key, PostgreSQL's included)
+- `make show-secrets` — raw: `./scripts/secrets.sh show`
+
+**Type a value yourself** (e.g. the LLM provider's API key)
+1. `make secret-set SECRET=<secret> KEY=<key>` — raw: `./scripts/secrets.sh set <secret> <key>`
+2. Paste the value twice (hidden). The pods using it restart.
+
+**Rotate a generated value**
+1. `make secret-rotate SECRET=<secret> KEY=<key>` — raw: `./scripts/secrets.sh rotate <secret> <key>`
+2. The pods using it restart; PostgreSQL applies a new role password by itself.
+3. For `oauth2-proxy/client-secret` or `grafana-oidc/client-secret`: `make sync R=keycloak`.
+4. For `agent-toolbox-jwt/key`: every toolbox token is refused from then on, so once agent-toolbox has restarted, `make toolbox-token RENEW=1`.
+- Rotatable: `pg-role-postgrest/password`, `pg-role-keycloak/password`, `pg-role-agent-runtime/password`, `oauth2-proxy/client-secret`, `oauth2-proxy/cookie-secret` (signs everyone out), `grafana-oidc/client-secret`, `tasker-gateway/secret`, `notification-gateway/secret`, `pg-role-tasker-service/password`, `pg-role-notification-service/password`, `pg-role-kitchen-atelier/password`, `llm-gateway/api-key`, `agent-toolbox-jwt/key` (refuses every toolbox token).
+
+**The toolbox's service token** (`agent-toolbox-token`, and the MCP Inspector's server list in `mcp-inspector-servers`)
+- agent-toolbox asks for `Authorization: Bearer <token>` on `/mcp`. Its tokens are signed with `agent-toolbox-jwt/key`; `agent-toolbox-jwt/username` (`admin` unless you set it) is the one user who may get a token that never expires.
+- The agents (`TOOLBOX_TOKEN`), Caddy's `/api/toolbox` route and the MCP Inspector share one such token. agent-toolbox's release stores it after each sync if it is missing, by asking the running toolbox (`POST /auth/token`): nothing to type.
+- By hand: `make toolbox-token` (stores it if missing), `make toolbox-token RENEW=1` (asks for a new one) — raw: `./scripts/secrets.sh toolbox-token [--renew]`.
+- `/auth/token` asks for no password: anything that reaches agent-toolbox, the tailnet included (its port 8001), can get a token, and claiming the username a never-expiring one. Caddy only forwards `/mcp` paths, so it can't be reached from the web.
+- Not rotatable (read once, when their data is created): `keycloak-admin`, `grafana-admin`, `mongodb`.
+
+**Read one** (e.g. the LLM API key, for a script)
+- `kubectl -n homelab get secret llm-gateway -o jsonpath='{.data.api-key}' | base64 -d; echo`
+
+## Database shells
+
+- PostgreSQL: `make psql` — raw: `kubectl -n homelab exec -it "$(kubectl -n homelab get pod -l cnpg.io/cluster=postgres,cnpg.io/instanceRole=primary -o name)" -c postgres -- psql -d homelab`
+- Keycloak's database: `\c keycloak` inside psql.
+- MongoDB: `make mongosh` — raw: `kubectl -n homelab exec -it mongodb-0 -- sh -c 'mongosh -u "$MONGO_INITDB_ROOT_USERNAME" -p "$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin'`
+
+## Database migrations
+
+**Add a migration** (on your Mac, in homelab-infra)
+1. `make migration-new NAME=<what_it_does>` — raw: create `repository/db-migrate/migrations/<next number>_<what_it_does>.sql` with `-- migrate:up` and `-- migrate:down`
+2. Write the up and down SQL. If PostgREST (`issues`) serves what it changes, end `migrate:up` with `NOTIFY pgrst, 'reload schema';`.
+3. Commit, push.
+
+**Apply it** (on the server)
+1. `git pull`
+2. `make validate` → the file has both sections.
+3. `make migrate`
+   - raw:
+     ```bash
+     helmfile -l name=db-migrate sync
+     kubectl -n homelab exec "$(kubectl -n homelab get pod -l cnpg.io/cluster=postgres,cnpg.io/instanceRole=primary -o name)" -c postgres -- psql -d homelab -qc "NOTIFY pgrst, 'reload schema'"
+     ```
+4. `make migrate-status` — raw: `./scripts/dbmate.sh status` → every file `[X]`.
+
+**Undo the latest**
+1. `make migrate-rollback`, type `rollback` — raw: `./scripts/dbmate.sh rollback`
+2. Delete or fix the file, commit, push (otherwise the next deploy applies it again).
+
+## Backups and restores
+
+Every night at 03:00 (`backups` in `environments/default.yaml`): PostgreSQL (databases `homelab` and `keycloak`; not `agent_runtime`, whose A2A tasks live a week) and MongoDB into `/var/backups/homelab`, kept 14 days.
+
+**List them**
+- `make backups` — raw: `./scripts/backups.sh list`
+
+**Back up now** (e.g. before an upgrade)
+- `make backup` — raw: `./scripts/backups.sh now`
+
+**Copy them off the server** (on your Mac)
+```bash
+ssh -t <user>@<HOMELAB_DOMAIN> 'sudo tar -C /var/backups -czf - homelab' > homelab-backups-$(date +%F).tar.gz
+```
+
+**Restore PostgreSQL** (replaces the database)
+1. `make backups` → the file, e.g. `/var/backups/homelab/postgres/homelab_2026-11-03_0300.dump` (or `keycloak_…`).
+2. `make restore-postgres FILE=<file>`, type `restore` — raw: `./scripts/backups.sh restore-postgres <file>`
+3. For `keycloak_…`: `kubectl -n homelab rollout restart deploy/keycloak`.
+
+**Restore MongoDB** (replaces its data)
+1. `make backups` → the file, e.g. `/var/backups/homelab/mongodb/mongodb_2026-11-03_0300.archive`.
+2. `make restore-mongo FILE=<file>`, type `restore` — raw: `./scripts/backups.sh restore-mongo <file>`
+
+**Change the schedule or how long they are kept**
+1. `backups.schedule` / `backups.keepDays` in `environments/default.yaml`.
+2. `make apply R=backups`
+
+## Observability
+
+**Dashboards**
+- `https://<HOMELAB_DOMAIN>:3000` → **Dashboards → Homelab**: Homelab Overview, Server Health, LLM (llama.cpp).
+
+**Search the logs**
+- Grafana → **Explore** → Loki → `{namespace="homelab", service_name="<release>"}`.
+
+**See what Prometheus scrapes**
+- `make targets` — raw: `kubectl -n homelab exec deploy/caddy -c caddy -- wget -q -O - http://prometheus:9090/api/v1/targets`
+- or `https://<HOMELAB_DOMAIN>:9090/targets`
+
+**Scrape a new service**
+- In its values: `metrics: { port: <port>, path: /metrics }`, then `make apply R=<release>`; Prometheus finds it within a minute.
+
+**Change a dashboard**
+1. Edit it in Grafana, **Save**; **Export → Export as JSON**.
+2. Replace the file in `observability/grafana/dashboards/`, commit, push.
+3. On the server: `git pull`, `make apply R=grafana`.
+
+**Change how long metrics are kept**
+1. `prometheus.retentionTime` / `retentionSize` in `environments/default.yaml`.
+2. `make apply R=prometheus`
+
+## LLM and agent
+
+**Chat**
+- homelab-ui → **Agent**.
+
+**Call the agent API** (from a tailnet device)
+- In a browser, signed in: `https://<HOMELAB_DOMAIN>:8100/docs` (the supervisor)
+- From Postman or a script: `http://<HOMELAB_DOMAIN>:8000` (the supervisor, plain HTTP, no sign-in)
+- One agent, signed in: `https://<HOMELAB_DOMAIN>/api/agents/<name>/v1/api2a` (the stream), `/api/agents/<name>/v1/models`
+- Which agents answer: `https://<HOMELAB_DOMAIN>/api/agent/v1/agents`
+
+**Connect an MCP client to agent-toolbox** (from a tailnet device)
+- `http://<HOMELAB_DOMAIN>:8001/mcp`
+- With the short MagicDNS name, add it to `TOOLBOX_EXTRA_ALLOWED_HOSTS` in agent-toolbox's `devops/helm/values.yml` and release it.
+
+**List and try the tools in the browser**
+- `https://<HOMELAB_DOMAIN>:6274` (MCP Inspector, signed in) → **Connect** → **Tools → List Tools**.
+
+**The agent's model providers**
+Each agent offers the homelab's models (`http://llm:8080/v1`, set in `apps/agent-<name>/values.yaml.gotmpl`) and NVIDIA's (`https://integrate.api.nvidia.com/v1`, in the app's own `devops/helm/values.yml`), side by side in the model list.
+1. NVIDIA's key: `make secret-set SECRET=agent-runtime KEY=llm-api-key` — raw: `./scripts/secrets.sh set agent-runtime llm-api-key`
+2. Leave out the homelab's models: remove `HOMELAB_LLM_BASE_URL` from the agents' `apps/agent-<name>/values.yaml.gotmpl`.
+3. `make apply G=apps` — raw: `helmfile -l group=apps apply`
+4. Check: `make logs R=agent-supervisor` → no `Model provider '…' has no URL` line for a provider you want.
+
+**Move from agent-runtime to the agents** (first time)
+1. agent-toolbox with scopes and agent-runtime with agents are published, and `apps.agentToolbox` and `apps.agentRuntime` in `environments/versions.yaml` name them.
+2. On the server: `git pull`.
+3. `make apply R=agent-toolbox` — raw: `helmfile -l name=agent-toolbox apply`. Serves `/mcp/<scope>` next to `/mcp`.
+4. `make apply G=apps` — raw: `helmfile -l group=apps apply`. Removes the release `agent-runtime` and starts `agent-supervisor`, `agent-observation`, … one pod each.
+5. `make verify` — raw: `./scripts/verify.sh`. Every `agent-<name> is ready and its card names it <name>` and `the supervisor knows every agent` are ✓.
+6. Once you no longer need its SQLite file: `kubectl -n homelab delete pvc agent-runtime-sqlite`. Its MongoDB conversations stay in the database `agent_runtime`, which the agents don't use.
+
+**Move from the orchestrator and chat to the supervisor**
+1. agent-runtime with `agents/supervisor/` is published, and `apps.agentRuntime` in `environments/versions.yaml` names it.
+2. On the server: `git pull`.
+3. `helm -n homelab uninstall agent-orchestration agent-chat` → `release "agent-orchestration" uninstalled`, `release "agent-chat" uninstalled`. Helmfile doesn't remove a release that left the file, and `agent-orchestration` holds port 8000, which the supervisor takes.
+4. `make apply G=apps` — raw: `helmfile -l group=apps apply`. Starts `agent-supervisor` on `:8000` and gives the other agents the new image.
+5. `make apply R=caddy` — raw: `helmfile -l name=caddy apply`. `/api/agent` and `:8100` go to the supervisor.
+6. `make verify` — raw: `./scripts/verify.sh`. `the supervisor answers on http://<HOMELAB_DOMAIN>:8000` and `the supervisor knows every agent (7 of 7)` are ✓.
+7. Once you no longer need their conversations: in `make mongosh`, `db.getSiblingDB("agent_orchestration").dropDatabase()` and `db.getSiblingDB("agent_chat").dropDatabase()`.
+
+**Add an agent**
+1. In agent-runtime: a folder `agents/<name>/` (`agent.yml`, and `prompts/<step>.md` where the generic prompt doesn't fit), and `<name>` in `peers` of `agents/supervisor/agent.yml`; release it.
+2. Here: `<name>` in `agents:` of `environments/default.yaml`; `apps/agent-<name>/values.yaml.gotmpl` (copy `apps/agent-observation/`, change the names); `AGENT_<NAME>_URL: http://agent-<name>:8000` in `apps/agent-supervisor/values.yaml.gotmpl`; `<name>` in the `/api/agents/` pattern of `gateway/caddy/Caddyfile`.
+3. `make apply G=apps` — raw: `helmfile -l group=apps apply`, then `make apply R=caddy` — raw: `helmfile -l name=caddy apply`.
+4. `make verify` — raw: `./scripts/verify.sh`.
+
+**Add or change a tool scope**
+1. In agent-toolbox: the scope in `config/debug/operation/scope.yml` (its tools as patterns) listed in `config/root.yml`; release it.
+2. In agent-runtime: `tool_scope: <scope>` in the agent's `agents/<name>/agent.yml`; release it.
+3. `make apply R=agent-toolbox` — raw: `helmfile -l name=agent-toolbox apply`, then `make apply G=apps` — raw: `helmfile -l group=apps apply`.
+4. `make verify` — raw: `./scripts/verify.sh`.
+
+**The local LLM**
+- Up, and its models: `make llm-status` — raw: `kubectl -n homelab exec deploy/caddy -c caddy -- wget -q -O - http://llm:8080/v1/models`
+- Loaded right now: `make llm-running` — raw: `LLM_GATEWAY_API_KEY=… python3 llm/llm/test.py running https://<HOMELAB_DOMAIN>:8090`
+- Ask: `make llm-ask [M=<model>] [Q="…"]` — raw: `LLM_GATEWAY_API_KEY=… python3 llm/llm/test.py ask https://<HOMELAB_DOMAIN>:8090 <model> "<question>"`
+- Model names: `make llm-models` — raw: `./scripts/download_models.sh --list`
+- Download before first use: `make llm-download MODELS="<model> …"` (or `MODELS=--all`) — raw: `./scripts/download_models.sh <model> …`
+- Stop it (frees its memory): `make llm-down` — raw: `kubectl -n homelab scale deploy/llm --replicas=0`; start it: `make llm-up` — raw: `kubectl -n homelab scale deploy/llm --replicas=1`
+- Change a model: `llm/llm/config.yml`, then `make apply R=llm`.
+- The API key for scripts: `kubectl -n homelab get secret llm-gateway -o jsonpath='{.data.api-key}' | base64 -d; echo`
+
+**Give the agents their PostgreSQL database** (A2A tasks, first time)
+1. kube-charts' `pg-cluster` 0.1.1 is published (**Actions → Charts**: PUBLISH is green), see [Change a chart](#change-a-chart).
+2. On the server: `git pull`.
+3. `make secrets` — raw: `./scripts/secrets.sh`. Creates `pg-role-agent-runtime`.
+4. `make apply R=postgres` — raw: `helmfile -l name=postgres apply`. Creates the role and the database `agent_runtime`.
+5. `make apply G=apps` — raw: `helmfile -l group=apps apply` (a version that stores A2A tasks in PostgreSQL, `apps.agentRuntime` in `environments/versions.yaml`).
+6. `make logs R=agent-supervisor` → `Storing A2A tasks in PostgreSQL`.
+7. `make verify` — raw: `./scripts/verify.sh`. Every `agent-<name> keeps its A2A tasks in PostgreSQL (table tasks_<name>)` is ✓.
+
+**Give the toolbox Grafana, MongoDB and PostgreSQL** (their MCP servers, first time)
+1. In Grafana (`https://<HOMELAB_DOMAIN>:3000`, as admin): **Administration → Users and access → Service accounts → Add service account**, name `mcp`, role **Viewer** (**Editor** to let it write) → **Add service account token** → copy it.
+2. `make secret-set SECRET=grafana-mcp KEY=token` — raw: `./scripts/secrets.sh set grafana-mcp token`. Paste the token twice.
+3. `make secrets` — raw: `./scripts/secrets.sh`. Creates `mongodb-mcp` and `pg-role-mcp`.
+4. `make apply R=postgres` — raw: `helmfile -l name=postgres apply`. Creates the role `mcp`.
+5. `make apply R=mongodb` — raw: `helmfile -l name=mongodb apply`. Its job prints `user mcp created: readAnyDatabase`.
+6. `make apply G=llm` — raw: `helmfile -l group=llm apply`. Starts grafana-mcp, mongodb-mcp, postgres-mcp.
+7. `make apply R=agent-toolbox` — raw: `helmfile -l name=agent-toolbox apply` (a version with external MCP tools, `apps.agentToolbox` in `environments/versions.yaml`).
+8. `make verify` — raw: `./scripts/verify.sh`. `agent-toolbox offers grafana_search_dashboards`, `mongodb_find`, `postgres_execute_sql` are ✓.
+
+**Let an MCP server write, or take it back**
+1. `mcp.<grafana|mongodb|postgres>.write: true` (or `false`) in `environments/default.yaml`; commit, push, `git pull` on the server.
+2. PostgreSQL: `make apply R=postgres`, then `make apply R=postgres-mcp`. MongoDB: `make apply R=mongodb`, then `make apply R=mongodb-mcp`. Grafana: give the `mcp` service account the role Editor (or Viewer) in Grafana, then `make apply R=grafana-mcp`.
+3. Nothing to restart: within a minute the toolbox re-reads the server's tools, and the agent the toolbox's, so the write tools appear (or go). To see it at once: `make restart R=agent-toolbox` — raw: `kubectl -n homelab rollout restart deploy/agent-toolbox`.
+
+**Choose Grafana's MCP tools**
+1. `mcp.grafana.categories` in `environments/default.yaml` (comma-separated: `search`, `datasource`, `dashboard`, `prometheus`, `loki`, `alerting`, `navigation`, …).
+2. `make apply R=grafana-mcp` — raw: `helmfile -l name=grafana-mcp apply`. Within a minute the toolbox and the agent follow.
+
+**Give grafana-mcp a new token** (its tools answer `401`, e.g. after Grafana lost its volume)
+1. In Grafana (`https://<HOMELAB_DOMAIN>:3000`, as admin): **Administration → Users and access → Service accounts**. Open `mcp`, or **Add service account** `mcp` with role **Viewer** if it's gone → **Add service account token** → copy it.
+2. `make secret-set SECRET=grafana-mcp KEY=token` — raw: `./scripts/secrets.sh set grafana-mcp token`. Paste the token twice.
+3. `make restart R=grafana-mcp` — raw: `kubectl -n homelab rollout restart deploy/grafana-mcp`. The pod starts with the new token.
+4. Ask the observation agent for the dashboards: it lists them, with no `[GET /search][401]`.
+
+**Rotate the MCP passwords**
+- `make secret-rotate SECRET=pg-role-mcp KEY=password` (PostgreSQL applies it itself).
+- `make secret-rotate SECRET=pg-role-agent-runtime KEY=password` (PostgreSQL applies it, and every agent restarts with it).
+- `make secret-rotate SECRET=mongodb-mcp KEY=password`, then `make sync R=mongodb` (raw: `helmfile -l name=mongodb sync`): its job sets the new password.
+
+**Update the MCP Inspector**
+1. `images.mcpInspector` in `environments/versions.yaml` ([its releases](https://github.com/modelcontextprotocol/inspector/releases)).
+2. `make apply R=mcp-inspector`
+
+## Kafka
+
+- Topics: `make topics` — raw: `kubectl -n homelab exec -it kafka-0 -- /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --list`
+- Create one: `make topic-create TOPIC=<name> [PARTITIONS=3]` — raw: `kubectl -n homelab exec -it kafka-0 -- /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --create --if-not-exists --topic <name> --partitions 3 --replication-factor 1`
+- Describe it: `make topic-describe TOPIC=<name>` — raw: `kubectl -n homelab exec -it kafka-0 -- /opt/kafka/bin/kafka-topics.sh --bootstrap-server localhost:9092 --describe --topic <name>`
+- Read it from the start: `make consume TOPIC=<name>` — raw: `kubectl -n homelab exec -it kafka-0 -- /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic <name> --from-beginning`
+- Consumer groups and lag: `make groups` — raw: `kubectl -n homelab exec -it kafka-0 -- /opt/kafka/bin/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --all-groups`
+- The homelab's own topics and who reads them: [message-broker/kafka/README.md](message-broker/kafka/README.md).
+- Events that could not be read wait in `<topic>.dlq`: `make consume TOPIC=tasks.dlq` — raw: `kubectl -n homelab exec -it kafka-0 -- /opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic tasks.dlq --from-beginning`
+- In the browser: `https://<HOMELAB_DOMAIN>:8080` (Kafka UI, signed in).
+- From a tailnet device: bootstrap server `<HOMELAB_DOMAIN>:9094`.
+
+## Add an app
+
+**In a new repository** (start from `templates/myapi-a`)
+1. `devops/docker/Dockerfile` and `devops/helm/values.yml` (port, env, the Secrets it reads, probes, resources).
+2. `.github/workflows/cicd.yml`: copy agent-toolbox's, change the image name and the `chart` job's `name` and `image`.
+3. GitHub: [Set up GitHub](#set-up-github) → **Each app repository** (environment rule, tag `v1.0.0`, package public).
+
+**In homelab-infra**
+4. If it reads Secrets: add them to `SPECS` in `scripts/secrets.sh`.
+5. In `environments/versions.yaml`, under `apps`: `<appName>: 1.0.0`.
+6. In `helmfile.yaml.gotmpl`, a release in its group:
+   ```yaml
+     - name: <app>
+       inherit: [{ template: homelab }]
+       chart: homelab/<app>
+       version: {{ .Values.apps.<appName> }}
+       labels: { group: apps }
+   ```
+7. `apps/<app>/values.yaml.gotmpl`: what this server adds (often nothing: copy `apps/homelab-ui/values.yaml.gotmpl`).
+8. A web page behind the sign-in: a route in `gateway/caddy/Caddyfile` ([gateway/caddy/README.md](gateway/caddy/README.md), Adding a route or a tool).
+9. Commit, push.
+
+**On the server**
+10. `git pull`, `make secrets` (if it reads Secrets), `make validate`, `make apply R=<app>`.
+11. `make status` → `Running`; `make logs R=<app>`.
+
+## Troubleshooting
+
+**`make apply` stops at `secrets.sh check`**
+1. The line above names the Secret and key.
+2. `make secrets`, or `make secret-set SECRET=<secret> KEY=<key>` for a typed one.
+
+**Warning `DNSConfigForming` … `Nameserver limits were exceeded` (CoreDNS, every minute)**
+1. `grep nameserver /run/systemd/resolve/resolv.conf` → 4 lines or more (the router once per network).
+2. `echo "nameserver $(ip -4 route show default | awk '{print $3; exit}')" | sudo tee /etc/rancher/k3s/resolv.conf` → `nameserver <router-ip>`.
+3. `grep -q resolv-conf /etc/rancher/k3s/config.yaml || echo 'resolv-conf: /etc/rancher/k3s/resolv.conf' | sudo tee -a /etc/rancher/k3s/config.yaml`
+4. `sudo systemctl restart k3s`; after a minute `kubectl get nodes` → `Ready` (pods keep running).
+5. `kubectl -n kube-system rollout restart deploy/coredns` → `deployment.apps/coredns restarted`.
+6. After 5 minutes, `kubectl -n kube-system get events --field-selector reason=DNSConfigForming` lists no new event; `make verify` is all ✓.
+7. New router, or its address changed: redo 2, 4, 5.
+
+**`make apply` fails with `not ready` … `context deadline exceeded`**
+1. The releases after the failed one didn't run.
+2. `kubectl -n homelab get pods -l app.kubernetes.io/instance=<release> -o wide` → `Pending`, `CrashLoopBackOff` or `0/1 Running`.
+3. `kubectl -n homelab describe pod -l app.kubernetes.io/instance=<release> | tail -n 25` → the events: a port or volume it can't get, a failing probe.
+4. `kubectl -n homelab logs deploy/<release> --tail=40` (`statefulset/<release>` for a database) → its own error.
+5. Fix, commit, push; on the server `git pull`, `make sync R=<release>`, then `make apply`.
+
+**A pod is `CreateContainerConfigError`**
+1. `kubectl -n homelab describe pod <pod> | tail -n 20` → names the missing Secret or key.
+2. `make secrets`.
+
+**Pulling a chart fails with `docker-credential-desktop` (or another `docker-credential-…`) `not found`**
+1. Helm reads Docker's login settings, and they name a credential helper that isn't installed.
+2. Remove that setting, keeping a copy:
+   ```bash
+   cp ~/.docker/config.json ~/.docker/config.json.bak
+   jq 'del(.credsStore)' ~/.docker/config.json.bak > ~/.docker/config.json
+   ```
+3. `make validate` → `Helm can read the registry logins`.
+
+**A pod is `ImagePullBackOff`, or `make apply` says a chart is not found**
+1. `kubectl -n homelab describe pod <pod> | tail -n 20`, or `helm show chart oci://ghcr.io/s-toufik/charts/<chart> --version <version>`.
+2. The version doesn't exist (check the app's Actions run and `environments/versions.yaml`), or the package isn't public ([Set up GitHub](#set-up-github), step 4).
+
+**A pod stays `Pending`** (`didn't have free ports`)
+1. `make validate` → `no two pods want the same server port`; otherwise it names the port and the releases: change one of them.
+2. Outside Kubernetes: `sudo ss -tlnp | grep -E ':(443|8443|3000|9090)\b'`, stop what holds it (e.g. an old Docker stack: [Install Kubernetes](#1-remove-docker-only-if-installed)).
+3. An old pod of another release may hold the port: `make sync R=<that release>` replaces it.
+
+**`https://<HOMELAB_DOMAIN>/` doesn't answer**
+1. `make status` → caddy `Running`?
+2. `make logs R=caddy` → certificate errors: MagicDNS and HTTPS certificates on in the Tailscale admin console; `make validate` (Tailscale's socket).
+
+**HTTPS fails with `tlsv1 alert internal error`, and Caddy's logs say `dial unix /var/run/tailscale/tailscaled.sock: connect: connection refused`**
+1. Caddy can't reach Tailscale to get its certificate: tailscaled restarted and Caddy still holds its old socket. `systemctl show tailscaled -p ActiveEnterTimestamp` is later than Caddy's start (`kubectl -n homelab get pod -l app.kubernetes.io/instance=caddy -o custom-columns=NAME:.metadata.name,START:.status.startTime`).
+2. `make restart R=caddy` — raw: `kubectl -n homelab rollout restart deploy/caddy && kubectl -n homelab rollout status deploy/caddy`.
+3. So it doesn't come back: `make validate` → `tailscaled keeps /run/tailscale when it restarts`; otherwise add `RuntimeDirectoryPreserve=restart` to the drop-in ([Start Tailscale and SSH at boot](#8-start-tailscale-and-ssh-at-boot), step 1), then `sudo systemctl daemon-reload`.
+
+**Signing in fails (error page or endless redirect)**
+1. `make logs R=oauth2-proxy`
+2. Inside the cluster the Tailscale name must reach Caddy: `kubectl -n homelab exec deploy/caddy -- wget -qO- https://<HOMELAB_DOMAIN>:8443/realms/homelab/.well-known/openid-configuration` → JSON. If not: `kubectl -n kube-system get configmap coredns-custom -o yaml` and `make apply R=caddy`.
+3. `kubectl -n homelab logs job/keycloak-sync` → `keycloak sync done`; otherwise `make sync R=keycloak`.
+
+**PostgreSQL isn't Ready**
+1. `kubectl -n homelab get clusters.postgresql.cnpg.io postgres` → STATUS.
+2. `make logs R=postgres`
+3. Roles: `kubectl -n homelab get clusters.postgresql.cnpg.io postgres -o jsonpath='{.status.managedRolesStatus}'; echo`
+
+**agent-toolbox or the MCP Inspector answers `403` / `Invalid Host header`**
+- The address isn't one it accepts: use `http://<HOMELAB_DOMAIN>:8001/mcp` or `http://<tailscale-ip>:8001/mcp`, or add the name to `TOOLBOX_EXTRA_ALLOWED_HOSTS` (agent-toolbox's `devops/helm/values.yml`, then a release).
+
+**Grafana's MCP tools answer `401` / `searchUnauthorized`**
+- Grafana no longer knows the token in the Secret `grafana-mcp`: its service account lived in Grafana's volume. Follow **Give grafana-mcp a new token**.
+
+**A connection to or from agent-toolbox or the MCP Inspector times out**
+1. Their NetworkPolicy allows only what they need: `kubectl -n homelab get networkpolicy <release> -o yaml`.
+2. Expected: agent-toolbox ← the agents (label `homelab.io/role: agent`), MCP Inspector, Caddy, tailnet devices; agent-toolbox → DNS, Alloy (OTLP), internet. MCP Inspector ← Caddy; → DNS, agent-toolbox, internet.
+3. A new caller or target: add it in `apps/agent-toolbox/values.yaml.gotmpl` or `llm/mcp-inspector/values.yaml.gotmpl`, then `make apply R=<release>`.
+
+**A Prometheus target is down** (`make verify`, `make targets`)
+1. `make logs R=<release>` and `make status`.
+2. The pod's `prometheus.io/port` must be the port its metrics are on: its values' `metrics:`.
+
+**A backup fails, or none has run**
+1. `kubectl -n homelab get cronjob,job | grep backups`
+2. `kubectl -n homelab logs job/<the failed backups job>`
+3. `make validate` → `/var/backups/homelab exists`.
+
+**The `db-migrate` job fails**
+1. `kubectl -n homelab logs job/db-migrate-migrate`
+2. Fix the migration file, then `make migrate`.
+
+**A release's pods are gone, and `make apply` doesn't bring them back**
+1. `make apply` only upgrades releases whose files changed; something deleted by hand stays deleted.
+2. `git pull` (the server may be behind), then `make sync R=<release>` — raw: `helmfile -l name=<release> sync` (re-deploys it even without a change).
+
+**`another operation (install/upgrade/rollback) is in progress`**
+1. `helm -n homelab history <release>`
+2. `make rollback R=<release>`
+
+## Reset the homelab
+
+Deletes all data: databases, accounts, Secrets, volumes. The operators (`cnpg`, `reloader`) and the backups in `/var/backups/homelab` stay.
+
+1. `make backup` (if anything is worth keeping)
+2. `kubectl delete namespace homelab` (waits until everything in it is gone)
+3. `kubectl -n kube-system delete configmap coredns-custom`
+4. `kubectl get pv` → nothing left from `homelab`.
+5. Follow [First deploy](#first-deploy) from step 3.
+
 ## Every make command
 
 `make help` prints this list on the server.
 
 | make | Raw command |
 |---|---|
-| `make env` | `cp .env.example .env && chmod 600 .env` |
+| `make local` | `./scripts/local.sh` |
 | `make secrets` | `./scripts/secrets.sh` |
+| `make secrets-list` | `./scripts/secrets.sh list` |
+| `make show-secrets` | `./scripts/secrets.sh show` |
+| `make secret-set SECRET=… KEY=…` | `./scripts/secrets.sh set <secret> <key>` |
+| `make secret-rotate SECRET=… KEY=…` | `./scripts/secrets.sh rotate <secret> <key>` |
 | `make validate` | `./scripts/validate.sh` |
-| `make config` | `docker compose config` |
-| `make up [S=…]` | `./scripts/up.sh` → `docker compose up -d --build --remove-orphans`, then `docker compose kill -s SIGHUP prometheus alloy` |
-| `make down` | `./scripts/down.sh` → `docker compose down --remove-orphans` |
-| `make stop [S=…]` | `docker compose stop` |
-| `make start [S=…]` | `docker compose start` |
-| `make restart [S=…]` | `docker compose restart` |
-| `make recreate [S=…]` | `docker compose up -d --force-recreate` |
-| `make build [S=…]` | `docker compose build --no-cache` |
-| `make pull [S=…]` | `docker compose pull --ignore-buildable` |
-| `make update` | `make pull && make up` |
-| `make up-gateway` | `docker compose up -d caddy keycloak oauth2-proxy` |
-| `make up-db` | `docker compose up -d postgres mongodb postgres-exporter mongodb-exporter postgrest` |
-| `make up-kafka` | `docker compose up -d kafka kafka-ui kafka-exporter` |
-| `make up-obs` | `docker compose up -d prometheus loki tempo otel-collector alloy grafana` |
-| `make up-llm` | `docker compose up -d llm` |
-| `make up-apps` | `docker compose up -d agent-toolbox agent-runtime mcp-inspector homelab-ui` |
-| `make down-apps` | `docker compose stop agent-toolbox agent-runtime mcp-inspector homelab-ui` |
-| `make ps` | `docker compose ps` |
-| `make logs [S=…] [TAIL=…]` | `docker compose logs -f --tail=200` |
-| `make stats` | `docker stats` |
-| `make health` | `docker compose exec -T caddy wget -q -T 5 -O - <health URL>` per service, `curl https://<HOMELAB_DOMAIN>/healthz` |
+| `make diff [R=…\|G=…\|S=…]` | `helmfile [-l name=<release>\|-l group=<group>\|-l scope=<scope>] diff` |
+| `make apply [R=…\|G=…\|S=…]` | `helmfile [-l name=<release>\|-l group=<group>\|-l scope=<scope>] apply` |
+| `make sync [R=…\|G=…\|S=…]` | `helmfile [-l name=<release>\|-l group=<group>\|-l scope=<scope>] sync` |
+| `make template [R=…\|G=…\|S=…]` | `helmfile [-l name=<release>\|-l group=<group>\|-l scope=<scope>] template` |
+| `make releases` | `helm list -A` |
+| `make rollback R=…` | `helm -n homelab rollback <release>` |
+| `make pull R=…\|G=…\|S=…` | `./scripts/rollout.sh pull <label>`: `sudo k3s crictl pull <image>` for each image of the releases, once each |
+| `make restart R=…\|G=…\|S=…` | `./scripts/rollout.sh restart <label>`: `kubectl -n homelab rollout restart deploy/<release>` (or `statefulset/…`) for each release, then `kubectl -n homelab rollout status …` |
+| `make status` · `make ps` | `kubectl -n homelab get pods -o wide` |
+| `make logs R=… [TAIL=…]` | `kubectl -n homelab logs -f --tail=200 -l app.kubernetes.io/instance=<release> --all-containers --prefix` |
+| `make events` | `kubectl -n homelab get events --sort-by=.lastTimestamp \| tail -n 40` |
+| `make top` | `kubectl -n homelab top pods` |
 | `make verify` | `./scripts/verify.sh` |
-| `make targets` | `docker compose exec -T caddy wget -q -O - http://prometheus:9090/api/v1/targets` |
-| `make volumes` | `docker system df -v` |
 | `make users` | `./scripts/users.sh list` |
 | `make user-add ACCOUNT=…` | `./scripts/users.sh add <name>` |
 | `make user-password ACCOUNT=…` | `./scripts/users.sh password <name>` |
@@ -1149,24 +1460,19 @@ sudo reboot
 | `make user-enable ACCOUNT=…` | `./scripts/users.sh enable <name>` |
 | `make user-unlock ACCOUNT=…` | `./scripts/users.sh unlock <name>` |
 | `make user-remove ACCOUNT=…` | `./scripts/users.sh remove <name>` |
-| `make sessions-revoke` | `./scripts/secrets.sh --rotate OAUTH2_PROXY_COOKIE_SECRET && docker compose up -d --force-recreate oauth2-proxy && ./scripts/users.sh logout-all` |
-| `make migrate` | `docker compose run --rm db-migrate migrate && docker compose kill -s SIGUSR1 postgrest` |
-| `make migrate-status` | `docker compose run --rm db-migrate status` |
-| `make migrate-rollback` | `docker compose run --rm db-migrate rollback` |
-| `make migration-new NAME=…` | create `repository/postgres/migrations/<NNN>_<name>.sql` |
-| `make db-passwords-check` | `./scripts/db-passwords.sh check` |
-| `make postgres-password-sync` | `./scripts/db-passwords.sh postgres-sync` |
-| `make mongo-password-sync` | `./scripts/db-passwords.sh mongo-sync` |
-| `make sh S=…` | `docker compose exec <service> sh` |
-| `make psql` | `docker compose exec postgres sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'` |
-| `make mongosh` | `docker compose exec mongodb sh -c 'mongosh -u … -p … --authenticationDatabase admin'` |
+| `make sessions-revoke` | `./scripts/secrets.sh rotate oauth2-proxy cookie-secret && ./scripts/users.sh logout-all` |
+| `make sh R=…` | `kubectl -n homelab exec -it <release's running pod> -- sh` |
+| `make psql` | `kubectl -n homelab exec -it <postgres primary pod> -c postgres -- psql -d homelab` |
+| `make mongosh` | `kubectl -n homelab exec -it mongodb-0 -- sh -c 'mongosh -u … -p … --authenticationDatabase admin'` |
+| `make migration-new NAME=…` | create `repository/db-migrate/migrations/<NNN>_<name>.sql` |
+| `make migrate` | `helmfile -l name=db-migrate sync`, then `NOTIFY pgrst, 'reload schema'` in psql |
+| `make migrate-status` | `./scripts/dbmate.sh status` |
+| `make migrate-rollback` | `./scripts/dbmate.sh rollback` |
 | `make topics` · `topic-create` · `topic-describe` · `consume` · `groups` | see [Kafka](#kafka) |
-| `make reload-prometheus` | `docker compose kill -s SIGHUP prometheus` |
-| `make reload-alloy` | `docker compose kill -s SIGHUP alloy` |
-| `make llm-status` · `llm-running` · `llm-ask` · `llm-logs` · `llm-down` | see [LLM and agent](#llm-and-agent) |
-| `make backup` | `make backup-postgres && make backup-mongo` |
-| `make backup-postgres` · `backup-mongo` | `pg_dump` / `mongodump` into `backups/`, see [Backups and restores](#backups-and-restores) |
-| `make restore-postgres FILE=… [DB=keycloak]` | `pg_restore --clean --if-exists` |
-| `make restore-mongo FILE=…` | `mongorestore --archive --gzip --drop` |
-| `make clean` | `./scripts/down.sh --volumes` → `docker compose down --remove-orphans --volumes` |
-| `make prune` | `docker image prune -f && docker builder prune -f` |
+| `make targets` | `kubectl -n homelab exec deploy/caddy -c caddy -- wget -q -O - http://prometheus:9090/api/v1/targets` |
+| `make llm-status` · `llm-running` · `llm-ask` · `llm-models` · `llm-download` · `llm-down` · `llm-up` | see [LLM and agent](#llm-and-agent) |
+| `make backup` | `./scripts/backups.sh now` |
+| `make backups` | `./scripts/backups.sh list` |
+| `make restore-postgres FILE=…` | `./scripts/backups.sh restore-postgres <file>` |
+| `make restore-mongo FILE=…` | `./scripts/backups.sh restore-mongo <file>` |
+| `make destroy` | `helmfile destroy` |

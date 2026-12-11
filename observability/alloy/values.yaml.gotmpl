@@ -1,0 +1,78 @@
+image:
+  repository: grafana/alloy
+  tag: {{ .Values.images.alloy | quote }}
+
+args:
+  - run
+  - --server.http.listen-addr=10.250.0.1:12346
+  - --storage.path=/var/lib/alloy/data
+  - /etc/alloy/config.alloy
+
+hostNetwork: true
+
+env:
+  TAILNET_IP: {{ .Values.tailscaleIP | quote }}
+
+ports:
+  - { name: http, port: 12346 }
+  - { name: otlp-grpc, port: 4317 }
+  - { name: otlp-http, port: 4318 }
+
+probes:
+  readiness:
+    httpGet: { path: /-/ready, port: http }
+    periodSeconds: 15
+  liveness:
+    httpGet: { path: /-/healthy, port: http }
+    periodSeconds: 30
+    failureThreshold: 5
+
+metrics:
+  port: 12346
+
+resources:
+  requests: { cpu: 100m, memory: 384Mi }
+  limits: { memory: 1Gi }
+
+persistence:
+  data:
+    mountPath: /var/lib/alloy/data
+    size: 1Gi
+
+configFiles:
+  config:
+    mountPath: /etc/alloy
+    files:
+      config.alloy: |
+        {{- readFile "config.alloy" | nindent 8 }}
+
+extraVolumes:
+  - { name: host-root, hostPath: { path: / } }
+  - { name: host-proc, hostPath: { path: /proc } }
+  - { name: host-sys, hostPath: { path: /sys } }
+  - { name: tmp, emptyDir: {} }
+extraVolumeMounts:
+  - { name: host-root, mountPath: /host/root, readOnly: true }
+  - { name: host-proc, mountPath: /host/proc, readOnly: true }
+  - { name: host-sys, mountPath: /host/sys, readOnly: true }
+  - { name: tmp, mountPath: /tmp }
+
+rbac:
+  rules:
+    - apiGroups: [""]
+      resources: [pods, pods/log]
+      verbs: [get, list, watch]
+  clusterRules:
+    - apiGroups: [""]
+      resources: [nodes]
+      verbs: [get, list, watch]
+    - apiGroups: [""]
+      resources: [nodes/proxy, nodes/metrics]
+      verbs: [get]
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 473
+  runAsGroup: 473
+securityContext:
+  readOnlyRootFilesystem: true

@@ -1,0 +1,63 @@
+image:
+  repository: ghcr.io/modelcontextprotocol/inspector
+  tag: {{ .Values.images.mcpInspector | quote }}
+
+args: [--web, --config, /etc/mcp-inspector/servers.json]
+
+env:
+  ALLOWED_ORIGINS: https://{{ .Values.domain }}:6274
+  MCP_INSPECTOR_ALLOWED_HOSTS: mcp-inspector,mcp-inspector:6274
+  MCP_INSPECTOR_SECRET_STORE: memory
+
+ports:
+  - { name: http, port: 6274 }
+
+probes:
+  readiness:
+    httpGet:
+      path: /
+      port: http
+      httpHeaders: [{ name: Host, value: "mcp-inspector:6274" }]
+    periodSeconds: 15
+  liveness:
+    httpGet:
+      path: /
+      port: http
+      httpHeaders: [{ name: Host, value: "mcp-inspector:6274" }]
+    periodSeconds: 30
+    failureThreshold: 5
+
+resources:
+  requests: { cpu: 20m, memory: 96Mi }
+  limits: { memory: 256Mi }
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+
+extraVolumes:
+  - name: servers
+    secret:
+      secretName: mcp-inspector-servers
+      items: [{ key: servers, path: servers.json }]
+extraVolumeMounts:
+  - { name: servers, mountPath: /etc/mcp-inspector, readOnly: true }
+
+networkPolicy:
+  ingress:
+    - from:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: caddy } }
+      ports: [{ protocol: TCP, port: 6274 }]
+  egress:
+    - to:
+        - namespaceSelector: { matchLabels: { kubernetes.io/metadata.name: kube-system } }
+          podSelector: { matchLabels: { k8s-app: kube-dns } }
+      ports: [{ protocol: UDP, port: 53 }, { protocol: TCP, port: 53 }]
+    - to:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: agent-toolbox } }
+      ports: [{ protocol: TCP, port: 8001 }]
+    - to:
+        - ipBlock:
+            cidr: 0.0.0.0/0
+            except: [10.0.0.0/8, 172.16.0.0/12, 192.168.0.0/16, 100.64.0.0/10, 169.254.0.0/16]

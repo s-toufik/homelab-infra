@@ -1,0 +1,37 @@
+replicas: 1
+
+ports:
+  - name: http
+    port: 8000
+
+env:
+  OTEL_SERVICE_NAME: myapi-a
+  OTEL_RESOURCE_ATTRIBUTES: service.namespace=homelab,deployment.environment=homelab
+  OTEL_EXPORTER_OTLP_ENDPOINT: http://alloy:4318
+  OTEL_EXPORTER_OTLP_PROTOCOL: http/protobuf
+  OTEL_TRACES_EXPORTER: otlp
+  OTEL_METRICS_EXPORTER: otlp
+  OTEL_LOGS_EXPORTER: otlp
+  OTEL_METRIC_EXPORT_INTERVAL: "15000"
+  OTEL_PYTHON_LOGGING_AUTO_INSTRUMENTATION_ENABLED: "true"
+  OTEL_PYTHON_FASTAPI_EXCLUDED_URLS: health
+  KAFKA_BOOTSTRAP_SERVERS: kafka:9092
+
+probes:
+  readiness:
+    httpGet: { path: /health, port: http }
+  liveness:
+    httpGet: { path: /health, port: http }
+    periodSeconds: 20
+
+resources:
+  requests: { cpu: 50m, memory: 64Mi }
+  limits: { memory: 512Mi }
+
+podAnnotations:
+  homelab.io/logs: otlp
+
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000

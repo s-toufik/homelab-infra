@@ -1,0 +1,38 @@
+charts:
+  app: 0.3.1
+  pgCluster: 0.1.1
+  cloudnativePg: 0.29.1
+  reloader: 2.2.19
+
+images:
+  caddy: 2.11.7
+  keycloak: 26.8.1
+  oauth2Proxy: v7.15.5
+  kubectl: v1.36.5
+  headlamp: v0.46.0
+  postgres: 18.6-standard-trixie
+  dbmate: 2.36.0
+  postgrest: v16.5
+  mongodb: 7.0.45
+  kafka: 4.3.2
+  kafkaUi: v1.2.0
+  mcpInspector: 2.13.0
+  grafanaMcp: 2.2.0
+  mongodbMcp: 3.2.2
+  postgresMcp: 0.3.0
+  prometheus: v3.4.1
+  loki: 3.5.1
+  tempo: 2.8.1
+  alloy: v1.9.2
+  grafana: 12.0.2
+  mongodbExporter: 0.53.0
+  llamaSwap: v269-cpu-b12033-non-root
+  python: 3.13-alpine
+
+apps:
+  homelabUi: 2.12.0
+  agentToolbox: 1.3.4
+  agentRuntime: 2.4.7
+  kitchenAtelier: 0.5.0
+  taskerService: 1.0.0
+  notificationService: 0.2.0

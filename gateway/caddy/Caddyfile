@@ -1,11 +1,15 @@
 {
 	auto_https disable_redirects
+	log {
+		output stdout
+		format json
+	}
 }
 
-# Identity headers are set only by the gateway, never by the browser.
 (strip_identity) {
 	request_header -Remote-User
 	request_header -Remote-Email
+	request_header -Remote-Groups
 	request_header -X-Gateway-Secret
 	request_header -X-Auth-Request-User
 	request_header -X-Auth-Request-Email
@@ -14,7 +18,6 @@
 	request_header -X-Auth-Request-Access-Token
 }
 
-# Pages: signed-out visitors go to the sign-in page, then come back to the same address.
 (signed_in_page) {
 	forward_auth oauth2-proxy:4180 {
 		uri /oauth2/auth
@@ -28,12 +31,11 @@
 	}
 }
 
-# APIs: signed-out calls get 401 instead of a redirect.
 (signed_in_api) {
 	forward_auth oauth2-proxy:4180 {
 		uri /oauth2/auth
 		header_up X-Real-IP {remote_host}
-		copy_headers X-Auth-Request-Preferred-Username>Remote-User X-Auth-Request-Email>Remote-Email
+		copy_headers X-Auth-Request-Preferred-Username>Remote-User X-Auth-Request-Email>Remote-Email X-Auth-Request-Groups>Remote-Groups
 
 		@signed_out status 401
 		handle_response @signed_out {
@@ -42,8 +44,43 @@
 	}
 }
 
-# Health route: /api/health/<name> → the container's own readiness endpoint (inside /api/*, so
-# signed in). Arguments: name, upstream host:port, health path.
+(admin_only) {
+	forward_auth {args[0]} oauth2-proxy:4180 {
+		uri /oauth2/auth?allowed_groups=role:admin
+		header_up X-Real-IP {remote_host}
+
+		@signed_out status 401
+		handle_response @signed_out {
+			respond "Sign in required" 401
+		}
+	}
+}
+
+(page_access) {
+	forward_auth {args[0]} oauth2-proxy:4180 {
+		uri /oauth2/auth?allowed_groups={args[1]}
+		header_up X-Real-IP {remote_host}
+
+		@signed_out status 401
+		handle_response @signed_out {
+			respond "Sign in required" 401
+		}
+	}
+}
+
+(no_cross_site_writes) {
+	@cross_site_write {
+		not method GET HEAD OPTIONS
+		not header X-Homelab-Request 1
+	}
+	respond @cross_site_write "Missing X-Homelab-Request" 403
+}
+
+(read_only) {
+	@write not method GET HEAD
+	respond @write "Read-only" 405
+}
+
 (health_route) {
 	handle /api/health/{args[0]} {
 		rewrite * {args[2]}
@@ -53,7 +90,6 @@
 	}
 }
 
-# A tool behind the sign-in, on its usual port. Browser cookies (the session) are not passed on.
 (signed_in_tool) {
 	route {
 		import strip_identity
@@ -64,12 +100,12 @@
 	}
 }
 
-# homelab-ui, the APIs it calls, and the sign-in endpoints
 {$HOMELAB_DOMAIN} {
+	log
+
 	route {
 		import strip_identity
 
-		# Answered by Caddy itself: proves HTTPS and the certificate work, reveals nothing.
 		handle /healthz {
 			respond "OK" 200
 		}
@@ -84,8 +120,40 @@
 			import signed_in_api
 
 			handle_path /api/tasker/* {
-				reverse_proxy postgrest:3000 {
+				import page_access * role:admin,role:app:tasker
+				@blocked not path /v1/* /actuator/health/*
+				respond @blocked 404
+				import no_cross_site_writes
+				@tasker_admin path /v1/admin /v1/admin/*
+				import admin_only @tasker_admin
+				reverse_proxy tasker-service:8003 {
 					header_up X-Gateway-Secret {$TASKER_GATEWAY_SECRET}
+					header_up -Authorization
+					header_up -Cookie
+				}
+			}
+
+			handle_path /api/notifications/* {
+				import page_access * role:admin,role:app:tasker
+				@blocked not path /v1/notifications /v1/notifications/* /actuator/health/*
+				respond @blocked 404
+				import no_cross_site_writes
+				reverse_proxy notification-service:8004 {
+					header_up X-Gateway-Secret {$NOTIFICATION_GATEWAY_SECRET}
+					header_up -Authorization
+					header_up -Cookie
+				}
+			}
+
+			handle_path /api/issues/* {
+				import page_access * role:admin,role:app:issues
+				@blocked not path /reports /reports/*
+				respond @blocked 404
+				import no_cross_site_writes
+				@issues_review not method POST OPTIONS
+				import admin_only @issues_review
+				reverse_proxy postgrest-issues:3000 {
+					header_up X-Gateway-Secret {$ISSUES_GATEWAY_SECRET}
 					header_up -Authorization
 					header_up -Cookie
 				}
@@ -94,42 +162,192 @@
 			handle_path /api/agent/* {
 				@blocked not path /v1/* /actuator/health/*
 				respond @blocked 404
-				reverse_proxy agent-runtime:8000 {
+				@supervisor_private not path /v1/agents /actuator/health/*
+				import page_access @supervisor_private role:admin,role:agent:supervisor
+				reverse_proxy agent-supervisor:8000 {
 					flush_interval -1
 					header_up -Cookie
 				}
 			}
 
+			handle /api/agents/* {
+				@agent path_regexp agent ^/api/agents/(supervisor|observation|analysis|coding|security|kitchen|travel)(/v1/.*|/actuator/health/.*)$
+				handle @agent {
+					rewrite * {re.agent.2}
+					@agent_private not path /v1/agents /actuator/health/*
+					import page_access @agent_private role:admin,role:agent:{re.agent.1}
+					reverse_proxy agent-{re.agent.1}:8000 {
+						flush_interval -1
+						header_up -Cookie
+					}
+				}
+				respond 404
+			}
+
 			handle_path /api/prometheus/* {
-				@blocked not path /api/v1/query /api/v1/query_range
+				import page_access * role:admin,role:page:metrics,role:page:dashboards,role:page:status
+				@blocked not path /api/v1/query /api/v1/query_range /api/v1/series /api/v1/labels /api/v1/label/*/values /api/v1/targets /api/v1/rules /api/v1/alerts /api/v1/metadata
 				respond @blocked 404
+				import read_only
 				reverse_proxy prometheus:9090 {
 					header_up -Cookie
 				}
 			}
 
-			# Readiness of every container, for homelab-ui's Status page: /api/health/<name>
+			handle_path /api/loki/* {
+				import page_access * role:admin,role:page:logs,role:page:dashboards
+				@blocked not path /loki/api/v1/query /loki/api/v1/query_range /loki/api/v1/labels /loki/api/v1/label/*/values /loki/api/v1/series
+				respond @blocked 404
+				import read_only
+				reverse_proxy loki:3100 {
+					header_up -Cookie
+				}
+			}
+
+			handle_path /api/tempo/* {
+				import page_access * role:admin,role:page:traces,role:page:logs
+				@blocked not path /api/search /api/search/tags /api/v2/search/tags /api/v2/search/tag/*/values /api/traces/* /api/v2/traces/*
+				respond @blocked 404
+				import read_only
+				reverse_proxy tempo:3200 {
+					header_up -Cookie
+				}
+			}
+
+			handle_path /api/alloy/* {
+				import page_access * role:admin,role:page:pipeline
+				@blocked not path /api/v0/web/components /api/v0/web/components/*
+				respond @blocked 404
+				import read_only
+				reverse_proxy alloy:12346 {
+					header_up -Cookie
+				}
+			}
+
+			handle_path /api/kafka/* {
+				import page_access * role:admin,role:page:kafka
+				@blocked not path /api/clusters /api/clusters/*
+				respond @blocked 404
+				import no_cross_site_writes
+				@kafka_write not method GET HEAD
+				import admin_only @kafka_write
+				reverse_proxy kafka-ui:8080 {
+					flush_interval -1
+					header_up -Cookie
+				}
+			}
+
+			handle_path /api/llm/* {
+				import page_access * role:admin,role:page:models
+				@blocked not path /v1/models /v1/chat/completions /running /logs /logs/stream /logs/stream/* /api/models/unload /api/models/unload/*
+				respond @blocked 404
+				import no_cross_site_writes
+				@llm_unload path /api/models/unload /api/models/unload/*
+				import admin_only @llm_unload
+				reverse_proxy llm:8080 {
+					flush_interval -1
+					header_up -Cookie
+				}
+			}
+
+			handle_path /api/toolbox/* {
+				import page_access * role:admin,role:page:tools
+				@blocked not path /mcp /mcp/*
+				respond @blocked 404
+				import no_cross_site_writes
+				reverse_proxy agent-toolbox:8001 {
+					flush_interval -1
+					header_up Host agent-toolbox:8001
+					header_up Authorization "Bearer {$TOOLBOX_TOKEN}"
+					header_up -Origin
+					header_up -Cookie
+				}
+			}
+
+			handle_path /api/kitchen/* {
+				import page_access * role:admin,role:app:kitchen
+				@blocked not path /v1/recipes /v1/recipes/* /v1/ingredients /v1/ingredients/* /v1/products /actuator/health/*
+				respond @blocked 404
+				import no_cross_site_writes
+				reverse_proxy kitchen-atelier:8002 {
+					header_up -Cookie
+				}
+			}
+
+			handle_path /api/account/* {
+				import no_cross_site_writes
+				forward_auth oauth2-proxy:4180 {
+					uri /oauth2/auth
+					header_up X-Real-IP {remote_host}
+					copy_headers X-Auth-Request-Access-Token
+				}
+				rewrite * /realms/homelab/account{uri}
+				reverse_proxy keycloak:8080 {
+					header_up Authorization "Bearer {http.request.header.X-Auth-Request-Access-Token}"
+					header_up -X-Auth-Request-Access-Token
+					header_up -Cookie
+				}
+			}
+
+			handle_path /api/people/* {
+				route {
+					import admin_only *
+					import no_cross_site_writes
+					@blocked not path_regexp people ^/users(/[0-9a-f-]+(/role-mappings/realm(/available)?|/reset-password|/logout)?)?$
+					respond @blocked 404
+					forward_auth oauth2-proxy:4180 {
+						uri /oauth2/auth
+						header_up X-Real-IP {remote_host}
+						copy_headers X-Auth-Request-Access-Token
+					}
+					rewrite * /admin/realms/homelab{uri}
+					reverse_proxy keycloak:8080 {
+						header_up Authorization "Bearer {http.request.header.X-Auth-Request-Access-Token}"
+						header_up -X-Auth-Request-Access-Token
+						header_up -Cookie
+					}
+				}
+			}
+
+			handle_path /api/kube/* {
+				import admin_only *
+				import no_cross_site_writes
+				reverse_proxy kube-api:8001 {
+					flush_interval -1
+					header_up Host kube-api:8001
+					header_up -Authorization
+					header_up -Cookie
+				}
+			}
+
 			handle /api/health/caddy {
 				respond "OK" 200
 			}
 			import health_route homelab-ui homelab-ui:8080 /
 			import health_route keycloak keycloak:9000 /health/ready
 			import health_route oauth2-proxy oauth2-proxy:4180 /ping
-			import health_route postgrest postgrest:3002 /ready
+			import health_route postgrest-issues postgrest-issues:3002 /ready
 			import health_route kafka-ui kafka-ui:8080 /actuator/health
 			import health_route prometheus prometheus:9090 /-/ready
-			import health_route cadvisor cadvisor:8080 /healthz
-			import health_route kafka-exporter kafka-exporter:9308 /metrics
-			import health_route postgres-exporter postgres-exporter:9187 /metrics
 			import health_route mongodb-exporter mongodb-exporter:9216 /metrics
 			import health_route loki loki:3100 /ready
 			import health_route tempo tempo:3200 /ready
-			import health_route otel-collector otel-collector:13133 /
-			import health_route alloy alloy:12345 /-/ready
+			import health_route alloy alloy:12346 /-/ready
+			handle /api/health/kube-api {
+				rewrite * /readyz
+				reverse_proxy kube-api:8001 {
+					header_up Host kube-api:8001
+					header_up -Cookie
+				}
+			}
+			import health_route headlamp headlamp:4466 /
 			import health_route grafana grafana:3000 /api/health
 			import health_route llm llm:8080 /health
-			import health_route agent-runtime agent-runtime:8000 /actuator/health/readiness
-			# agent-toolbox and the MCP Inspector only answer requests addressed to their own host name
+			import health_route llm-sd llm-sd:8000 /targets
+			import health_route agent-runtime agent-supervisor:8000 /actuator/health/readiness
+			import health_route kitchen-atelier kitchen-atelier:8002 /actuator/health/readiness
+			import health_route tasker-service tasker-service:8003 /actuator/health/readiness
+			import health_route notification-service notification-service:8004 /actuator/health/readiness
 			handle /api/health/agent-toolbox {
 				rewrite * /actuator/health
 				reverse_proxy agent-toolbox:8001 {
@@ -157,7 +375,6 @@
 	}
 }
 
-# Keycloak: login, password change and sign-out pages. Accounts are managed from the terminal.
 {$HOMELAB_DOMAIN}:8443 {
 	@admin path /admin /admin/*
 	respond @admin "Not available" 403
@@ -165,7 +382,6 @@
 	reverse_proxy keycloak:8080
 }
 
-# Grafana signs in with Keycloak itself (single sign-on, roles from Keycloak).
 {$HOMELAB_DOMAIN}:3000 {
 	route {
 		import strip_identity
@@ -173,7 +389,6 @@
 	}
 }
 
-# Prometheus: the lifecycle endpoints stay off the network (use `make reload-prometheus`).
 {$HOMELAB_DOMAIN}:9090 {
 	route {
 		import strip_identity
@@ -191,7 +406,7 @@
 }
 
 {$HOMELAB_DOMAIN}:12345 {
-	import signed_in_tool alloy:12345
+	import signed_in_tool alloy:12346
 }
 
 {$HOMELAB_DOMAIN}:3100 {
@@ -202,12 +417,6 @@
 	import signed_in_tool tempo:3200
 }
 
-{$HOMELAB_DOMAIN}:9308 {
-	import signed_in_tool kafka-exporter:9308
-}
-
-# MCP Inspector: agent-toolbox's tools in the browser. It checks the Host header against its own name,
-# and the browser's Origin against https://<HOMELAB_DOMAIN>:6274 (ALLOWED_ORIGINS).
 {$HOMELAB_DOMAIN}:6274 {
 	route {
 		import strip_identity
@@ -220,7 +429,29 @@
 	}
 }
 
-# LLM: the playground needs a sign-in; scripts and OpenAI clients use the API key instead.
+{$HOMELAB_DOMAIN}:4466 {
+	route {
+		import strip_identity
+		import signed_in_page
+		import admin_only *
+		reverse_proxy headlamp:4466 {
+			flush_interval -1
+			header_up -Cookie
+		}
+	}
+}
+
+{$HOMELAB_DOMAIN}:8100 {
+	route {
+		import strip_identity
+		import signed_in_page
+		reverse_proxy agent-supervisor:8000 {
+			flush_interval -1
+			header_up -Cookie
+		}
+	}
+}
+
 {$HOMELAB_DOMAIN}:8090 {
 	@api_key header Authorization "Bearer {$LLM_GATEWAY_API_KEY}"
 
@@ -250,9 +481,4 @@
 			}
 		}
 	}
-}
-
-# Old homelab-ui address
-:8002 {
-	redir https://{$HOMELAB_DOMAIN}{uri} permanent
 }

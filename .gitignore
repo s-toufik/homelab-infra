@@ -1,4 +1,3 @@
-# ---------- Secrets / local config ----------
 .env
 .env.*
 !.env.example
@@ -7,19 +6,14 @@
 *.crt
 secrets/
 
-# Local compose overrides (per-machine tweaks you don't want to commit)
-compose.override.yml
-compose.override.yaml
-docker-compose.override.yml
+environments/local.yaml
 
-# ---------- Data & backups (created by make backup / bind mounts) ----------
-backups/
+/backups/
 data/
 *.dump
 *.archive
 *.sql.gz
 
-# ---------- Python ----------
 __pycache__/
 *.py[cod]
 .venv/
@@ -33,19 +27,15 @@ htmlcov/
 dist/
 build/
 
-# ---------- Rust ----------
 target/
 
-# ---------- Node ----------
 node_modules/
 
-# ---------- Logs & temp ----------
 *.log
 *.tmp
 *.swp
 *~
 
-# ---------- Editors / OS ----------
 .idea/
 .vscode/
 *.code-workspace

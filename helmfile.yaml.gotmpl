@@ -1,0 +1,248 @@
+environments:
+  default:
+    values:
+      - environments/versions.yaml
+      - environments/default.yaml
+      - environments/local.yaml
+    missingFileHandler: Error
+
+---
+repositories:
+  - name: homelab
+    url: ghcr.io/s-toufik/charts
+    oci: true
+  - name: cnpg
+    url: https://cloudnative-pg.github.io/charts
+  - name: stakater
+    url: https://stakater.github.io/stakater-charts
+
+helmDefaults:
+  wait: true
+  waitForJobs: true
+  timeout: 600
+  createNamespace: true
+
+templates:
+  homelab:
+    namespace: homelab
+    chart: homelab/app
+    version: {{ .Values.charts.app }}
+    values:
+      - environments/global.yaml.gotmpl
+      - "{{`{{ .Release.Labels.group }}/{{ .Release.Name }}`}}/values.yaml.gotmpl"
+
+releases:
+  - name: reloader
+    namespace: reloader
+    chart: stakater/reloader
+    version: {{ .Values.charts.reloader }}
+    labels: { group: platform }
+
+  - name: cnpg
+    namespace: cnpg-system
+    chart: cnpg/cloudnative-pg
+    version: {{ .Values.charts.cloudnativePg }}
+    labels: { group: platform }
+
+  - name: postgres
+    inherit: [{ template: homelab }]
+    chart: homelab/pg-cluster
+    version: {{ .Values.charts.pgCluster }}
+    labels: { group: repository }
+    needs: [cnpg-system/cnpg]
+    disableValidationOnInstall: true
+    hooks:
+      - { events: [presync], showlogs: true, command: ./scripts/secrets.sh, args: [check, pg-role-postgrest, pg-role-keycloak, pg-role-mcp, pg-role-agent-runtime, pg-role-kitchen-atelier, pg-role-tasker-service, pg-role-notification-service] }
+      - { events: [postsync], showlogs: true, command: kubectl, args: [-n, homelab, wait, --for=condition=Ready, clusters.postgresql.cnpg.io/postgres, --timeout=10m] }
+
+  - name: db-migrate
+    inherit: [{ template: homelab }]
+    labels: { group: repository }
+    needs: [homelab/postgres]
+
+  - name: postgrest-issues
+    inherit: [{ template: homelab }]
+    labels: { group: repository }
+    needs: [homelab/db-migrate]
+    hooks:
+      - { events: [presync], showlogs: true, command: ./scripts/secrets.sh, args: [check, pg-role-postgrest, issues-gateway] }
+
+  - name: mongodb
+    inherit: [{ template: homelab }]
+    labels: { group: repository }
+    hooks:
+      - { events: [presync], showlogs: true, command: ./scripts/secrets.sh, args: [check, mongodb, mongodb-mcp] }
+
+  - name: backups
+    inherit: [{ template: homelab }]
+    labels: { group: repository }
+    needs: [homelab/postgres, homelab/mongodb]
+    hooks:
+      - { events: [presync], showlogs: true, command: bash, args: [-c, '[ -d /var/backups/homelab ] || { echo "Missing /var/backups/homelab: sudo install -d -m 0700 /var/backups/homelab"; exit 1; }'] }
+
+  - name: kafka
+    inherit: [{ template: homelab }]
+    labels: { group: message-broker }
+
+  - name: kafka-ui
+    inherit: [{ template: homelab }]
+    labels: { group: message-broker }
+    needs: [homelab/kafka]
+
+  - name: prometheus
+    inherit: [{ template: homelab }]
+    labels: { group: observability }
+
+  - name: loki
+    inherit: [{ template: homelab }]
+    labels: { group: observability }
+
+  - name: tempo
+    inherit: [{ template: homelab }]
+    labels: { group: observability }
+
+  - name: alloy
+    inherit: [{ template: homelab }]
+    labels: { group: observability }
+    needs: [homelab/prometheus, homelab/loki, homelab/tempo, homelab/kafka]
+
+  - name: mongodb-exporter
+    inherit: [{ template: homelab }]
+    labels: { group: observability }
+    needs: [homelab/mongodb]
+    hooks:
+      - { events: [presync], showlogs: true, command: ./scripts/secrets.sh, args: [check, mongodb] }
+
+  - name: grafana
+    inherit: [{ template: homelab }]
+    labels: { group: observability }
+    needs: [homelab/prometheus, homelab/loki, homelab/tempo, homelab/keycloak]
+    hooks:
+      - { events: [presync], showlogs: true, command: ./scripts/secrets.sh, args: [check, grafana-admin, grafana-oidc] }
+
+  - name: caddy
+    inherit: [{ template: homelab }]
+    labels: { group: gateway }
+    hooks:
+      - { events: [presync], showlogs: true, command: ./scripts/secrets.sh, args: [check, tasker-gateway, notification-gateway, llm-gateway] }
+
+  - name: keycloak
+    inherit: [{ template: homelab }]
+    labels: { group: gateway }
+    needs: [homelab/postgres]
+    hooks:
+      - { events: [presync], showlogs: true, command: ./scripts/secrets.sh, args: [check, pg-role-keycloak, keycloak-admin, oauth2-proxy, grafana-oidc] }
+
+  - name: oauth2-proxy
+    inherit: [{ template: homelab }]
+    labels: { group: gateway }
+    needs: [homelab/keycloak, homelab/caddy]
+    hooks:
+      - { events: [presync], showlogs: true, command: ./scripts/secrets.sh, args: [check, oauth2-proxy] }
+
+  - name: kube-api
+    inherit: [{ template: homelab }]
+    labels: { group: gateway }
+
+  - name: headlamp
+    inherit: [{ template: homelab }]
+    labels: { group: gateway }
+    needs: [homelab/kube-api]
+
+  - name: llm
+    inherit: [{ template: homelab }]
+    labels: { group: llm }
+    timeout: 3600
+
+  - name: llm-sd
+    inherit: [{ template: homelab }]
+    labels: { group: llm }
+
+  - name: mcp-inspector
+    inherit: [{ template: homelab }]
+    labels: { group: llm }
+    needs: [homelab/agent-toolbox]
+    hooks:
+      - { events: [presync], showlogs: true, command: ./scripts/secrets.sh, args: [check, mcp-inspector-servers] }
+
+  - name: grafana-mcp
+    inherit: [{ template: homelab }]
+    labels: { group: llm }
+    needs: [homelab/grafana]
+    hooks:
+      - { events: [presync], showlogs: true, command: ./scripts/secrets.sh, args: [check, grafana-mcp] }
+
+  - name: mongodb-mcp
+    inherit: [{ template: homelab }]
+    labels: { group: llm }
+    needs: [homelab/mongodb]
+    hooks:
+      - { events: [presync], showlogs: true, command: ./scripts/secrets.sh, args: [check, mongodb-mcp] }
+
+  - name: postgres-mcp
+    inherit: [{ template: homelab }]
+    labels: { group: llm }
+    needs: [homelab/postgres]
+    hooks:
+      - { events: [presync], showlogs: true, command: ./scripts/secrets.sh, args: [check, pg-role-mcp] }
+
+  - name: homelab-ui
+    inherit: [{ template: homelab }]
+    chart: homelab/homelab-ui
+    version: {{ .Values.apps.homelabUi }}
+    labels: { group: apps }
+
+  - name: agent-toolbox
+    inherit: [{ template: homelab }]
+    chart: homelab/agent-toolbox
+    version: {{ .Values.apps.agentToolbox }}
+    labels: { group: apps }
+    needs: [homelab/grafana-mcp, homelab/mongodb-mcp, homelab/postgres-mcp]
+    hooks:
+      - { events: [presync], showlogs: true, command: ./scripts/secrets.sh, args: [check, agent-toolbox-jwt] }
+      - { events: [postsync], showlogs: true, command: ./scripts/secrets.sh, args: [toolbox-token] }
+
+  - name: kitchen-atelier
+    inherit: [{ template: homelab }]
+    chart: homelab/kitchen-atelier
+    version: {{ .Values.apps.kitchenAtelier }}
+    labels: { group: apps }
+    needs: [homelab/postgres, homelab/db-migrate, homelab/mongodb]
+    hooks:
+      - { events: [presync], showlogs: true, command: ./scripts/secrets.sh, args: [check, pg-role-kitchen-atelier, mongodb] }
+
+  - name: tasker-service
+    inherit: [{ template: homelab }]
+    chart: homelab/tasker-service
+    version: {{ .Values.apps.taskerService }}
+    labels: { group: apps }
+    needs: [homelab/postgres, homelab/db-migrate, homelab/kafka]
+    hooks:
+      - { events: [presync], showlogs: true, command: ./scripts/secrets.sh, args: [check, pg-role-tasker-service, tasker-gateway] }
+
+  - name: notification-service
+    inherit: [{ template: homelab }]
+    chart: homelab/notification-service
+    version: {{ .Values.apps.notificationService }}
+    labels: { group: apps }
+    needs: [homelab/postgres, homelab/db-migrate, homelab/kafka]
+    hooks:
+      - { events: [presync], showlogs: true, command: ./scripts/secrets.sh, args: [check, pg-role-notification-service, notification-gateway, notification-slack, notification-smtp] }
+
+  - name: agent-runtime
+    inherit: [{ template: homelab }]
+    chart: homelab/agent-runtime
+    version: {{ .Values.apps.agentRuntime }}
+    labels: { group: apps }
+    installed: false
+{{- range $agent := .Values.agents }}
+
+  - name: agent-{{ $agent }}
+    inherit: [{ template: homelab }]
+    chart: homelab/agent-runtime
+    version: {{ $.Values.apps.agentRuntime }}
+    labels: { group: apps, scope: agents, agent: {{ $agent }} }
+    needs: [homelab/mongodb, homelab/postgres, homelab/agent-toolbox]
+    hooks:
+      - { events: [presync], showlogs: true, command: ./scripts/secrets.sh, args: [check, agent-runtime, agent-toolbox-token, mongodb, pg-role-agent-runtime] }
+{{- end }}
