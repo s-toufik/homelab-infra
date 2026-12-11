@@ -1,7 +1,5 @@
 env:
   ADMIN_GROUP: role:admin
-  AGENTS: supervisor
-  AGENT_SUPERVISOR_URL: http://agent-supervisor:8000
 
 networkPolicy:
   ingress:
@@ -22,6 +20,9 @@ networkPolicy:
     - to:
         - podSelector: { matchLabels: { homelab.io/role: agent } }
       ports: [{ protocol: TCP, port: 8000 }]
+    - to:
+        - podSelector: { matchLabels: { app.kubernetes.io/name: prometheus } }
+      ports: [{ protocol: TCP, port: 9090 }]
     - to:
         - ipBlock: { cidr: 10.250.0.1/32 }
       ports: [{ protocol: TCP, port: 4317 }, { protocol: TCP, port: 4318 }]
