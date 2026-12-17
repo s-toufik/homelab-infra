@@ -1,0 +1,38 @@
+- name: Never sleep
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    masked: true
+  loop: "{{ power_sleep_targets }}"
+
+- name: Keep running with the lid closed
+  when: power_profile == 'laptop'
+  block:
+    - name: Create the logind drop-in folder
+      ansible.builtin.file:
+        path: /etc/systemd/logind.conf.d
+        state: directory
+        mode: "0755"
+
+    - name: Ignore the lid switch
+      ansible.builtin.copy:
+        dest: /etc/systemd/logind.conf.d/lid.conf
+        content: |
+          [Login]
+          HandleLidSwitch=ignore
+          HandleLidSwitchExternalPower=ignore
+          HandleLidSwitchDocked=ignore
+        mode: "0644"
+      notify: Restart logind
+
+    - name: Install the battery charge limit
+      ansible.builtin.template:
+        src: battery-charge-limit.service.j2
+        dest: /etc/systemd/system/battery-charge-limit.service
+        mode: "0644"
+
+    - name: Apply the battery charge limit at boot
+      ansible.builtin.systemd_service:
+        name: battery-charge-limit
+        enabled: true
+        state: started
+        daemon_reload: true

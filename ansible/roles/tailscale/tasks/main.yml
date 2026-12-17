@@ -1,0 +1,57 @@
+- name: Read the Tailscale preferences
+  ansible.builtin.command: tailscale debug prefs
+  register: tailscale_prefs
+  changed_when: false
+
+- name: Serve SSH over Tailscale and update Tailscale on its own
+  ansible.builtin.command: tailscale set --ssh=true --auto-update=true
+  when: >-
+    not (tailscale_prefs.stdout | from_json).RunSSH
+    or not ((tailscale_prefs.stdout | from_json).AutoUpdate.Apply | default(false))
+  changed_when: true
+
+- name: Create the tailscaled drop-in folder
+  ansible.builtin.file:
+    path: /etc/systemd/system/tailscaled.service.d
+    state: directory
+    mode: "0755"
+
+- name: Always restart tailscaled
+  ansible.builtin.copy:
+    dest: /etc/systemd/system/tailscaled.service.d/restart.conf
+    content: |
+      [Service]
+      Restart=always
+      RestartSec=5
+    mode: "0644"
+  notify: Reload systemd
+
+- name: Install the Tailscale health check
+  ansible.builtin.template:
+    src: "{{ item }}.j2"
+    dest: "/etc/systemd/system/{{ item }}"
+    mode: "0644"
+  loop:
+    - tailscale-watchdog.service
+    - tailscale-watchdog.timer
+  notify: Reload systemd
+
+- name: Apply the systemd changes now
+  ansible.builtin.meta: flush_handlers
+
+- name: Run the Tailscale health check
+  ansible.builtin.systemd_service:
+    name: tailscale-watchdog.timer
+    enabled: true
+    state: started
+
+- name: Turn OpenSSH off
+  ansible.builtin.systemd_service:
+    name: "{{ item }}"
+    enabled: false
+    masked: true
+    state: stopped
+  loop:
+    - ssh.socket
+    - ssh.service
+  when: tailscale_disable_openssh

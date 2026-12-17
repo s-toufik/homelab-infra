@@ -1,0 +1,60 @@
+- name: Read the OpenBao status
+  kubernetes.core.k8s_exec:
+    kubeconfig: "{{ cluster_kubeconfig }}"
+    namespace: "{{ openbao_namespace }}"
+    pod: "{{ openbao_pod }}"
+    command: bao status -format=json
+  register: openbao_status
+  delegate_to: "{{ groups['hub'][0] }}"
+  failed_when: openbao_status.stdout | length == 0
+
+- name: Initialise OpenBao
+  when: not (openbao_status.stdout | from_json).initialized
+  block:
+    - name: Run the initialisation
+      kubernetes.core.k8s_exec:
+        kubeconfig: "{{ cluster_kubeconfig }}"
+        namespace: "{{ openbao_namespace }}"
+        pod: "{{ openbao_pod }}"
+        command: >-
+          bao operator init -format=json
+          -recovery-shares={{ openbao_recovery_shares }}
+          -recovery-threshold={{ openbao_recovery_threshold }}
+      register: openbao_init
+      delegate_to: "{{ groups['hub'][0] }}"
+      no_log: true
+
+    - name: Read the seal key
+      kubernetes.core.k8s_info:
+        kubeconfig: "{{ cluster_kubeconfig }}"
+        kind: Secret
+        namespace: "{{ openbao_namespace }}"
+        name: openbao-seal
+      register: openbao_seal
+      delegate_to: "{{ groups['hub'][0] }}"
+      no_log: true
+
+    - name: Create the folder of the recovery material
+      ansible.builtin.file:
+        path: "{{ openbao_init_file | dirname }}"
+        state: directory
+        mode: "0700"
+
+    - name: Keep the recovery material on this Mac until it is in a password manager
+      ansible.builtin.copy:
+        dest: "{{ openbao_init_file }}"
+        content: >-
+          {{ (openbao_init.stdout | from_json)
+             | combine({'seal_key_base64': openbao_seal.resources[0].data.key}) | to_nice_json }}
+        mode: "0600"
+      no_log: true
+
+    - name: Use the root token for this first configuration
+      ansible.builtin.set_fact:
+        openbao_root_token: "{{ (openbao_init.stdout | from_json).root_token }}"
+      no_log: true
+
+    - name: Say where the recovery material is
+      ansible.builtin.debug:
+        msg: >-
+          OpenBao is initialised. Move {{ openbao_init_file }} into your password manager, then delete it.

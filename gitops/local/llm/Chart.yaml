@@ -1,0 +1,5 @@
+apiVersion: v2
+name: llm
+description: llama-swap serving local models on demand
+type: application
+version: 1.0.0

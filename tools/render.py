@@ -1,0 +1,162 @@
+import argparse
+import os
+import subprocess
+import tempfile
+from dataclasses import dataclass
+from pathlib import Path
+from typing import Any
+
+import yaml
+
+ROOT = Path(__file__).resolve().parent.parent
+GITOPS = ROOT / "gitops"
+CACHE = ROOT / ".cache"
+KUBE_VERSION = "1.37.3"
+API_VERSIONS = (
+    "monitoring.coreos.com/v1",
+    "external-secrets.io/v1",
+    "generators.external-secrets.io/v1alpha1",
+    "postgresql.cnpg.io/v1",
+    "barmancloud.cnpg.io/v1",
+    "kafka.strimzi.io/v1",
+    "cert-manager.io/v1",
+    "tailscale.com/v1alpha1",
+    "argoproj.io/v1alpha1",
+)
+
+
+@dataclass(frozen=True)
+class Application:
+    name: str
+    cluster: str
+    namespace: str
+    source: dict[str, Any]
+
+    @classmethod
+    def from_manifest(cls, manifest: dict[str, Any]) -> "Application":
+        spec = manifest["spec"]
+        return cls(
+            name=manifest["metadata"]["name"],
+            cluster=spec["destination"]["name"],
+            namespace=spec["destination"]["namespace"],
+            source=spec["source"],
+        )
+
+    @property
+    def release(self) -> str:
+        return self.source["helm"]["releaseName"]
+
+    @property
+    def values(self) -> dict[str, Any]:
+        return self.source["helm"].get("valuesObject") or {}
+
+
+class Helm:
+    def __init__(self) -> None:
+        self._environment = os.environ | {
+            "HELM_CACHE_HOME": str(CACHE / "helm" / "cache"),
+            "HELM_CONFIG_HOME": str(CACHE / "helm" / "config"),
+            "HELM_DATA_HOME": str(CACHE / "helm" / "data"),
+        }
+        self._built: set[Path] = set()
+
+    def run(self, *arguments: str) -> str:
+        completed = subprocess.run(
+            ["helm", *arguments],
+            check=False,
+            env=self._environment,
+            capture_output=True,
+            text=True,
+        )
+        if completed.returncode != 0:
+            raise SystemExit(
+                f"helm {' '.join(arguments[:3])}: {completed.stderr.strip()}"
+            )
+        return completed.stdout
+
+    def dependencies(self, chart: Path) -> None:
+        if chart in self._built or not (chart / "Chart.yaml").read_text().count(
+            "dependencies:"
+        ):
+            return
+        self.run("dependency", "build", str(chart), "--skip-refresh")
+        self._built.add(chart)
+
+
+class Renderer:
+    def __init__(self, helm: Helm, site: Path) -> None:
+        self._helm = helm
+        self._site = site
+
+    def applications(self) -> list[Application]:
+        rendered = self._helm.run(
+            "template",
+            "homelab",
+            str(GITOPS),
+            "-f",
+            str(GITOPS / "versions.yaml"),
+            "-f",
+            str(self._site),
+        )
+        return [
+            Application.from_manifest(document)
+            for document in yaml.safe_load_all(rendered)
+            if document and document.get("kind") == "Application"
+        ]
+
+    def manifests(self, application: Application) -> str:
+        with tempfile.NamedTemporaryFile("w", suffix=".yaml") as values:
+            yaml.safe_dump(application.values, values)
+            values.flush()
+            return self._helm.run(
+                "template",
+                application.release,
+                *self._chart(application),
+                "--namespace",
+                application.namespace,
+                "--include-crds",
+                "--kube-version",
+                KUBE_VERSION,
+                *[
+                    flag
+                    for version in API_VERSIONS
+                    for flag in ("--api-versions", version)
+                ],
+                "-f",
+                values.name,
+            )
+
+    def _chart(self, application: Application) -> list[str]:
+        source = application.source
+        if "path" in source:
+            chart = ROOT / source["path"]
+            self._helm.dependencies(chart)
+            return [str(chart)]
+        version = str(source["targetRevision"])
+        if source["repoURL"].startswith(("http://", "https://")):
+            return [source["chart"], "--repo", source["repoURL"], "--version", version]
+        return [f"oci://{source['repoURL']}/{source['chart']}", "--version", version]
+
+
+def main() -> None:
+    parser = argparse.ArgumentParser(prog="render")
+    parser.add_argument("--site", type=Path, default=GITOPS / "site.example.yaml")
+    parser.add_argument("--cluster", action="append", default=[])
+    parser.add_argument("--only", action="append", default=[])
+    parser.add_argument("--output", type=Path, default=CACHE / "render")
+    arguments = parser.parse_args()
+
+    renderer = Renderer(Helm(), arguments.site)
+    for application in renderer.applications():
+        if arguments.cluster and application.cluster not in arguments.cluster:
+            continue
+        if arguments.only and application.name not in arguments.only:
+            continue
+        target = arguments.output / application.cluster / f"{application.name}.yaml"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(renderer.manifests(application))
+        print(target.relative_to(ROOT) if target.is_relative_to(ROOT) else target)
+
+
+if __name__ == "__main__":
+    main()

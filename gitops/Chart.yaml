@@ -1,0 +1,5 @@
+apiVersion: v2
+name: homelab
+description: Every component and app of the homelab, as Argo CD Applications
+type: application
+version: 1.0.0

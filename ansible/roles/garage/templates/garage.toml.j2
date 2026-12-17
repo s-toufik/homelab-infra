@@ -1,0 +1,20 @@
+metadata_dir = "/var/lib/garage/meta"
+data_dir = "/var/lib/garage/data"
+db_engine = "lmdb"
+metadata_auto_snapshot_interval = "6h"
+replication_factor = {{ garage_replication_factor }}
+consistency_mode = "degraded"
+compression_level = 2
+
+rpc_bind_addr = "[::]:{{ garage_rpc_port }}"
+rpc_public_addr = "{{ garage_tailscale_ip.stdout }}:{{ garage_rpc_port }}"
+rpc_secret = "{{ garage_secrets.rpc_secret }}"
+
+[s3_api]
+s3_region = "garage"
+api_bind_addr = "{{ internal_ip }}:{{ garage_s3_port }}"
+
+[admin]
+api_bind_addr = "{{ internal_ip }}:{{ garage_admin_port }}"
+admin_token = "{{ garage_secrets.admin_token }}"
+metrics_require_token = false

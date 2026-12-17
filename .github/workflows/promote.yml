@@ -1,0 +1,67 @@
+name: Promote
+
+on:
+  workflow_dispatch:
+    inputs:
+      app:
+        description: Chart of the app, e.g. tasker-service
+        required: true
+        type: string
+      version:
+        description: X.Y.Z (release) or X.Y.Z-snapshot.N (snapshot)
+        required: true
+        type: string
+
+permissions:
+  contents: read
+
+concurrency:
+  group: promote-${{ inputs.app }}
+  cancel-in-progress: false
+
+env:
+  HELM_VERSION: v4.3.3
+
+jobs:
+  promote:
+    name: Open the deployment pull request
+    runs-on: ubuntu-latest
+    steps:
+      - id: token
+        uses: actions/create-github-app-token@f418cff399f7aef4c2f0ad47e25ca7a6abbdd6fc  # v3.4.0
+        with:
+          client-id: ${{ vars.RELEASE_APP_CLIENT_ID }}
+          private-key: ${{ secrets.RELEASE_APP_PRIVATE_KEY }}
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1  # v7.0.1
+        with:
+          ref: main
+          token: ${{ steps.token.outputs.token }}
+      - uses: azure/setup-helm@2f5e7bc67f1f9972ab16657bb795f36d8f04de0e  # v5.1.0
+        with:
+          version: ${{ env.HELM_VERSION }}
+      - name: Check the request
+        env:
+          APP: ${{ inputs.app }}
+          VERSION: ${{ inputs.version }}
+          OWNER: ${{ github.repository_owner }}
+        run: |
+          [[ "$VERSION" =~ ^[0-9]+\.[0-9]+\.[0-9]+(-snapshot\.[0-9]+)?$ ]] || { echo "::error::version must be X.Y.Z or X.Y.Z-snapshot.N"; exit 1; }
+          charts="$(yq '[.apps | to_entries[] | (.value.chart // .key)] | unique | .[]' gitops/values.yaml)"
+          grep -qx "$APP" <<<"$charts" || { echo "::error::no app uses the chart $APP"; exit 1; }
+          helm show chart "oci://ghcr.io/${OWNER,,}/charts/$APP" --version "$VERSION" >/dev/null
+      - name: Open the pull request
+        env:
+          GH_TOKEN: ${{ steps.token.outputs.token }}
+          APP: ${{ inputs.app }}
+          VERSION: ${{ inputs.version }}
+        run: |
+          APP="$APP" VERSION="$VERSION" yq -i '.releases[strenv(APP)] = strenv(VERSION)' gitops/versions.yaml
+          if git diff --quiet; then echo "$APP is already at $VERSION" >> "$GITHUB_STEP_SUMMARY"; exit 0; fi
+          branch="promote/$APP-$VERSION"
+          git config user.name "homelab-release[bot]"
+          git config user.email "homelab-release[bot]@users.noreply.github.com"
+          git switch -c "$branch"
+          git commit -am "deploy($APP): $VERSION"
+          git push origin "$branch"
+          gh pr create --base main --head "$branch" --title "deploy($APP): $VERSION" --body "Deploys $APP $VERSION."
+          gh pr merge "$branch" --auto --squash --delete-branch

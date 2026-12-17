@@ -1,0 +1,14 @@
+storage: 10Gi
+resources:
+  requests:
+    cpu: 100m
+    memory: 768Mi
+  limits:
+    memory: 1280Mi
+topics:
+  notifications:
+    partitions: 3
+    retentionMs: 604800000
+  notifications.dlq:
+    partitions: 1
+    retentionMs: 2592000000

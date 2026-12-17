@@ -1,0 +1,2 @@
+tailscale_disable_openssh: true
+tailscale_watchdog_interval: 2min

@@ -1,0 +1,251 @@
+site:
+  tailnet: ""
+  repository: ""
+  registry: ""
+  revision: ""
+clusters:
+  hub:
+    server: https://kubernetes.default.svc
+  workloads:
+    server: "https://workloads-api.{{ .site.tailnet }}"
+podSecurity:
+  tailscale: privileged
+  monitoring: privileged
+  telemetry: privileged
+  apps: restricted
+components:
+  namespaces:
+    clusters: [hub, workloads]
+    namespace: kube-system
+    wave: -50
+    keepOnDelete: true
+    chart: local
+  argo-cd:
+    clusters: [hub]
+    namespace: argocd
+    wave: -40
+    keepOnDelete: true
+  prometheus-operator-crds:
+    clusters: [hub, workloads]
+    namespace: kube-system
+    wave: -45
+    keepOnDelete: true
+  tailscale-operator:
+    clusters: [hub, workloads]
+    namespace: tailscale
+    wave: -30
+    keepOnDelete: true
+  tailscale-config:
+    clusters: [hub, workloads]
+    namespace: tailscale
+    wave: -25
+    keepOnDelete: true
+    chart: local
+  external-secrets:
+    clusters: [hub, workloads]
+    namespace: external-secrets
+    wave: -20
+  reloader:
+    clusters: [hub, workloads]
+    namespace: reloader
+    wave: -20
+  cert-manager:
+    clusters: [workloads]
+    namespace: cert-manager
+    wave: -20
+  openbao:
+    clusters: [hub]
+    namespace: openbao
+    wave: -15
+    keepOnDelete: true
+  secret-store:
+    clusters: [hub, workloads]
+    namespace: external-secrets
+    wave: -10
+    chart: local
+  kube-prometheus-stack:
+    clusters: [hub, workloads]
+    namespace: monitoring
+    wave: 0
+  loki:
+    clusters: [hub]
+    namespace: monitoring
+    wave: 0
+  tempo:
+    clusters: [hub]
+    namespace: monitoring
+    wave: 0
+  prometheus-blackbox-exporter:
+    clusters: [hub]
+    namespace: monitoring
+    wave: 0
+  observability:
+    clusters: [hub]
+    namespace: monitoring
+    wave: 5
+    chart: local
+  k8s-monitoring:
+    clusters: [hub, workloads]
+    namespace: telemetry
+    wave: 5
+  openbao-backup:
+    clusters: [hub]
+    namespace: openbao
+    wave: 5
+    chart: local
+  cloudnative-pg:
+    clusters: [workloads]
+    namespace: cnpg-system
+    wave: 0
+  plugin-barman-cloud:
+    clusters: [workloads]
+    namespace: cnpg-system
+    wave: 2
+  strimzi-kafka-operator:
+    clusters: [workloads]
+    namespace: kafka
+    wave: 0
+  postgres:
+    clusters: [workloads]
+    namespace: databases
+    wave: 5
+    keepOnDelete: true
+    chart: local
+  kafka:
+    clusters: [workloads]
+    namespace: kafka
+    wave: 5
+    keepOnDelete: true
+    chart: local
+  keycloak:
+    clusters: [workloads]
+    namespace: identity
+    wave: 10
+    chart: local
+  llm:
+    clusters: [workloads]
+    namespace: llm
+    wave: 10
+    chart: local
+  mcp:
+    clusters: [workloads]
+    namespace: llm
+    wave: 15
+    chart: local
+  portal:
+    clusters: [workloads]
+    namespace: apps
+    wave: 15
+    chart: local
+apps:
+  homelab-ui:
+    path: /
+  portal-service:
+    path: /api/portal
+    role: app:portal
+    database: true
+  tasker-service:
+    path: /api/tasker
+    role: app:tasker
+    database: true
+    client:
+      roles: ['agent:supervisor', 'agent:observation', 'agent:analysis', 'agent:coding', 'agent:security', 'agent:kitchen', 'agent:travel']
+    kafka:
+      write:
+        - notifications
+  notification-service:
+    path: /api/notifications
+    role: app:notifications
+    database: true
+    kafka:
+      read:
+        - notifications
+      write:
+        - notifications.dlq
+      groups:
+        - notification-service
+    secrets: true
+  kitchen-atelier:
+    path: /api/kitchen
+    role: app:kitchen
+    database: true
+  agent-toolbox:
+    path: /api/toolbox
+    role: tool:use
+  agent-supervisor:
+    chart: agent-runtime
+    path: /api/agents/supervisor
+    role: agent:supervisor
+    database: true
+    client:
+      roles: ['tool:use', 'agent:observation', 'agent:analysis', 'agent:coding', 'agent:security', 'agent:kitchen', 'agent:travel']
+    values:
+      env:
+        AGENT: supervisor
+    secrets: agent-runtime
+  agent-observation:
+    chart: agent-runtime
+    path: /api/agents/observation
+    role: agent:observation
+    database: true
+    client:
+      roles: ['tool:use']
+    values:
+      env:
+        AGENT: observation
+    secrets: agent-runtime
+  agent-analysis:
+    chart: agent-runtime
+    path: /api/agents/analysis
+    role: agent:analysis
+    database: true
+    client:
+      roles: ['tool:use']
+    values:
+      env:
+        AGENT: analysis
+    secrets: agent-runtime
+  agent-coding:
+    chart: agent-runtime
+    path: /api/agents/coding
+    role: agent:coding
+    database: true
+    client:
+      roles: ['tool:use']
+    values:
+      env:
+        AGENT: coding
+    secrets: agent-runtime
+  agent-security:
+    chart: agent-runtime
+    path: /api/agents/security
+    role: agent:security
+    database: true
+    client:
+      roles: ['tool:use']
+    values:
+      env:
+        AGENT: security
+    secrets: agent-runtime
+  agent-kitchen:
+    chart: agent-runtime
+    path: /api/agents/kitchen
+    role: agent:kitchen
+    database: true
+    client:
+      roles: ['tool:use']
+    values:
+      env:
+        AGENT: kitchen
+    secrets: agent-runtime
+  agent-travel:
+    chart: agent-runtime
+    path: /api/agents/travel
+    role: agent:travel
+    database: true
+    client:
+      roles: ['tool:use']
+    values:
+      env:
+        AGENT: travel
+    secrets: agent-runtime

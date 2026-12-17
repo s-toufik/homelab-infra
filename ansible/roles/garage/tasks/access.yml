@@ -1,0 +1,63 @@
+- name: Look up bucket {{ garage_grant.bucket }}
+  ansible.builtin.uri:
+    url: "{{ garage_admin_url }}/v2/GetBucketInfo?globalAlias={{ garage_grant.bucket }}"
+    headers:
+      Authorization: "Bearer {{ garage_secrets.admin_token }}"
+    status_code: [200, 400, 404]
+  register: garage_bucket
+  no_log: true
+
+- name: Create bucket {{ garage_grant.bucket }}
+  ansible.builtin.uri:
+    url: "{{ garage_admin_url }}/v2/CreateBucket"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ garage_secrets.admin_token }}"
+    body_format: json
+    body:
+      globalAlias: "{{ garage_grant.bucket }}"
+  register: garage_bucket_created
+  when: garage_bucket.status != 200
+  changed_when: true
+  no_log: true
+
+- name: Look up key {{ garage_grant.key }}
+  ansible.builtin.uri:
+    url: "{{ garage_admin_url }}/v2/GetKeyInfo?search={{ garage_grant.key }}"
+    headers:
+      Authorization: "Bearer {{ garage_secrets.admin_token }}"
+    status_code: [200, 400, 404]
+  register: garage_key
+  no_log: true
+
+- name: Create key {{ garage_grant.key }}
+  ansible.builtin.uri:
+    url: "{{ garage_admin_url }}/v2/CreateKey"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ garage_secrets.admin_token }}"
+    body_format: json
+    body:
+      name: "{{ garage_grant.key }}"
+      neverExpires: true
+  register: garage_key_created
+  when: garage_key.status != 200
+  changed_when: true
+  no_log: true
+
+- name: Grant the bucket to key {{ garage_grant.key }}
+  ansible.builtin.uri:
+    url: "{{ garage_admin_url }}/v2/AllowBucketKey"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ garage_secrets.admin_token }}"
+    body_format: json
+    body:
+      bucketId: "{{ (garage_bucket if garage_bucket.status == 200 else garage_bucket_created).json.id }}"
+      accessKeyId: "{{ (garage_key if garage_key.status == 200 else garage_key_created).json.accessKeyId }}"
+      permissions:
+        read: true
+        write: true
+        owner: false
+  changed_when: false
+  no_log: true

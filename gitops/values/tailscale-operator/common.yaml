@@ -1,0 +1,17 @@
+installCRDs: true
+operatorConfig:
+  defaultTags:
+    - tag:k8s-operator
+  logging: info
+  resources:
+    requests:
+      cpu: 20m
+      memory: 64Mi
+    limits:
+      memory: 256Mi
+apiServerProxyConfig:
+  mode: "false"
+  allowImpersonation: "true"
+ingressClass:
+  enabled: true
+  name: tailscale

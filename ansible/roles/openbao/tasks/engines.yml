@@ -1,0 +1,46 @@
+- name: Read the secret engines
+  community.hashi_vault.vault_read:
+    path: sys/mounts
+  register: openbao_mounts
+
+- name: Enable the key-value engine
+  community.hashi_vault.vault_write:
+    path: sys/mounts/kv
+    data:
+      type: kv
+      options:
+        version: "2"
+  when: "'kv/' not in openbao_mounts.data.data"
+
+- name: Read the audit devices
+  community.hashi_vault.vault_read:
+    path: sys/audit
+  register: openbao_audit
+
+- name: Log every request to standard output
+  community.hashi_vault.vault_write:
+    path: sys/audit/stdout
+    data:
+      type: file
+      options:
+        file_path: stdout
+        log_raw: "false"
+  when: "'stdout/' not in openbao_audit.data.data"
+
+- name: Write the policies
+  community.hashi_vault.vault_write:
+    path: "sys/policies/acl/{{ item.name }}"
+    data:
+      policy: "{{ lookup('ansible.builtin.template', item.template) }}"
+  loop:
+    - name: admin
+      template: admin.hcl.j2
+    - name: snapshot
+      template: snapshot.hcl.j2
+  loop_control:
+    label: "{{ item.name }}"
+
+- name: Read the auth methods
+  community.hashi_vault.vault_read:
+    path: sys/auth
+  register: openbao_auth

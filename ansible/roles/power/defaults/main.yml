@@ -1,0 +1,7 @@
+power_profile: minipc
+power_charge_limit: 80
+power_sleep_targets:
+  - sleep.target
+  - suspend.target
+  - hibernate.target
+  - hybrid-sleep.target

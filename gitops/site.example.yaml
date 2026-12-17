@@ -1,0 +1,5 @@
+site:
+  tailnet: example.ts.net
+  repository: https://github.com/example/homelab-infra.git
+  registry: ghcr.io/example
+  revision: main

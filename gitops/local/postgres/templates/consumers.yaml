@@ -1,0 +1,25 @@
+{{- $host := printf "postgres-rw.%s.svc" .Release.Namespace }}
+{{- range (include "postgres.consumers" . | fromJson).items }}
+{{- $role := .name | replace "-" "_" }}
+{{- $database := .connectTo | default $role }}
+{{- $key := printf "%s/postgres/%s" $.Values.global.cluster .name }}
+---
+{{ include "lib.generated" (dict "name" (printf "role-%s" .name) "namespace" $.Release.Namespace "key" $key) }}
+---
+{{ include "lib.external" (dict "name" (printf "role-%s" .name) "namespace" $.Release.Namespace "key" $key "template" (dict "type" "kubernetes.io/basic-auth" "data" (dict "username" $role "password" "{{ .password }}"))) }}
+{{- if not .connectTo }}
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: Database
+metadata:
+  name: {{ .name }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  name: {{ $role }}
+  owner: {{ $role }}
+  cluster:
+    name: postgres
+{{- end }}
+---
+{{ include "lib.external" (dict "name" (printf "%s-postgres" .name) "namespace" .namespace "key" $key "template" (dict "data" (dict "DATABASE_HOST" $host "DATABASE_PORT" "5432" "DATABASE_NAME" $database "DATABASE_USER" $role "DATABASE_PASSWORD" "{{ .password }}" "DATABASE_URL" (printf "postgresql://%s:{{ .password | urlquery }}@%s:5432/%s?sslmode=require" $role $host $database)))) }}
+{{- end }}

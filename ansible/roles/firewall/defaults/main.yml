@@ -1,0 +1,6 @@
+firewall_trusted_interfaces:
+  - lo
+  - tailscale0
+  - cni0
+  - flannel.1
+firewall_tailscale_port: 41641

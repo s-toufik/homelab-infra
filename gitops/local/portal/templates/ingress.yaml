@@ -1,0 +1,7 @@
+{{- $paths := list }}
+{{- range $name, $app := .Values.global.apps }}
+{{- with $app.path }}
+{{- $paths = append $paths (dict "path" . "service" $name "port" $.Values.servicePort) }}
+{{- end }}
+{{- end }}
+{{ include "lib.ingress" (dict "name" "portal" "namespace" .Release.Namespace "host" .Values.host "paths" $paths) }}

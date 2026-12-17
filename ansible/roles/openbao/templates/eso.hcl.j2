@@ -1,0 +1,15 @@
+path "kv/data/{{ openbao_cluster }}/*" {
+  capabilities = ["create", "read", "update"]
+}
+
+path "kv/metadata/{{ openbao_cluster }}/*" {
+  capabilities = ["read", "list"]
+}
+
+path "kv/data/shared/*" {
+  capabilities = [{% if openbao_cluster in openbao_shared_writers %}"create", "update", {% endif %}"read"]
+}
+
+path "kv/metadata/shared/*" {
+  capabilities = ["read", "list"]
+}

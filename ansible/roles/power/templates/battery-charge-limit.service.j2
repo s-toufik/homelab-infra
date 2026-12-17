@@ -1,0 +1,10 @@
+[Unit]
+Description=Limit the battery charge to {{ power_charge_limit }}%
+
+[Service]
+Type=oneshot
+RemainAfterExit=yes
+ExecStart=/bin/sh -c 'for limit in /sys/class/power_supply/BAT*/charge_control_end_threshold; do [ -w "$limit" ] && echo {{ power_charge_limit }} > "$limit"; done; true'
+
+[Install]
+WantedBy=multi-user.target

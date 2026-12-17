@@ -1,0 +1,112 @@
+- name: Create the garage user
+  ansible.builtin.user:
+    name: garage
+    system: true
+    shell: /usr/sbin/nologin
+    home: /var/lib/garage
+    create_home: false
+
+- name: Create the garage folders
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    owner: garage
+    group: garage
+    mode: "0750"
+  loop:
+    - /var/lib/garage
+    - /var/lib/garage/meta
+    - /var/lib/garage/data
+
+- name: Read the installed garage version
+  ansible.builtin.command: "{{ garage_binary }} --version"
+  register: garage_installed
+  changed_when: false
+  failed_when: false
+
+- name: Download garage {{ garage_version }}
+  ansible.builtin.get_url:
+    url: "https://garagehq.deuxfleurs.fr/_releases/{{ garage_version }}/{{ garage_arch_map[ansible_facts.architecture] }}/garage"
+    dest: "{{ garage_binary }}"
+    mode: "0755"
+    force: true
+  when: garage_version not in garage_installed.stdout | default('')
+  notify: Restart garage
+
+- name: Check the downloaded garage version
+  ansible.builtin.command: "{{ garage_binary }} --version"
+  register: garage_downloaded
+  changed_when: false
+  failed_when: garage_version not in garage_downloaded.stdout
+
+- name: Read the existing garage settings
+  ansible.builtin.slurp:
+    src: "{{ garage_config }}"
+  register: garage_existing
+  failed_when: false
+
+- name: Share one set of cluster secrets across every node
+  ansible.builtin.set_fact:
+    garage_secrets: "{{ found[0] if found else generated }}"
+  vars:
+    contents: >-
+      {{ ansible_play_hosts | map('extract', hostvars, 'garage_existing')
+         | selectattr('content', 'defined') | map(attribute='content') | map('b64decode') | list }}
+    found: >-
+      {{ contents | map('regex_findall', '(?m)^(rpc_secret|admin_token) = \"([^\"]+)\"')
+         | map('community.general.dict') | list }}
+    generated:
+      rpc_secret: "{{ lookup('community.general.random_string', length=64, override_all='0123456789abcdef') }}"
+      admin_token: "{{ lookup('community.general.random_string', length=48, special=false) }}"
+  run_once: true
+  no_log: true
+
+- name: Read this node's Tailscale address
+  ansible.builtin.command: tailscale ip -4
+  register: garage_tailscale_ip
+  changed_when: false
+
+- name: Write the garage settings
+  ansible.builtin.template:
+    src: garage.toml.j2
+    dest: "{{ garage_config }}"
+    owner: garage
+    group: garage
+    mode: "0600"
+  no_log: true
+  notify: Restart garage
+
+- name: Install the garage service
+  ansible.builtin.template:
+    src: garage.service.j2
+    dest: /etc/systemd/system/garage.service
+    mode: "0644"
+  notify: Restart garage
+
+- name: Start garage at boot
+  ansible.builtin.systemd_service:
+    name: garage
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Apply the garage changes now
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for the garage admin API
+  ansible.builtin.uri:
+    url: "{{ garage_admin_url }}/health"
+    status_code: [200, 503]
+  register: garage_health
+  until: garage_health.status in [200, 503]
+  retries: 30
+  delay: 2
+
+- name: Read this node's identity
+  ansible.builtin.command: "{{ garage_binary }} -c {{ garage_config }} node id -q"
+  register: garage_node_id
+  changed_when: false
+
+- name: Join the nodes and share the storage
+  ansible.builtin.include_tasks: cluster.yml
+  run_once: true

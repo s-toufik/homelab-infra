@@ -1,0 +1,9 @@
+apiVersion: v2
+name: openbao-backup
+description: Daily OpenBao raft snapshots, kept in Garage
+type: application
+version: 1.0.0
+dependencies:
+  - name: lib
+    version: 1.0.0
+    repository: file://../lib

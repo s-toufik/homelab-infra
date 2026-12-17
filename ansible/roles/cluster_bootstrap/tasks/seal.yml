@@ -1,0 +1,30 @@
+- name: Look for the OpenBao seal key
+  kubernetes.core.k8s_info:
+    kubeconfig: "{{ cluster_kubeconfig }}"
+    kind: Secret
+    namespace: openbao
+    name: openbao-seal
+  register: cluster_bootstrap_seal
+
+- name: Generate the OpenBao seal key
+  ansible.builtin.command: openssl rand -base64 32
+  register: cluster_bootstrap_seal_key
+  when: cluster_bootstrap_seal.resources | length == 0
+  changed_when: true
+  no_log: true
+
+- name: Store the OpenBao seal key
+  kubernetes.core.k8s:
+    kubeconfig: "{{ cluster_kubeconfig }}"
+    state: present
+    definition:
+      apiVersion: v1
+      kind: Secret
+      metadata:
+        name: openbao-seal
+        namespace: openbao
+      type: Opaque
+      data:
+        key: "{{ cluster_bootstrap_seal_key.stdout }}"
+  when: cluster_bootstrap_seal.resources | length == 0
+  no_log: true
