@@ -51,7 +51,7 @@
 		{
 			"src": ["autogroup:admin"],
 			"dst": ["tag:server"],
-			"ip":  ["icmp:*"],
+			"ip":  ["tcp:22", "icmp:*"],
 		},
 	],
 
@@ -68,12 +68,12 @@
 		{
 			"src":    "tag:hub-egress",
 			"accept": ["tag:workloads-api:443", "tag:k8s-ingress:443"],
-			"deny":   ["tag:hub-api:443", "tag:hub-telemetry:443", "tag:server:3901"],
+			"deny":   ["tag:hub-api:443", "tag:hub-telemetry:443", "tag:server:3901", "tag:server:22"],
 		},
 		{
 			"src":    "tag:workloads-egress",
 			"accept": ["tag:k8s-ingress:443", "tag:hub-telemetry:443"],
-			"deny":   ["tag:hub-api:443", "tag:workloads-api:443"],
+			"deny":   ["tag:hub-api:443", "tag:workloads-api:443", "tag:server:22"],
 		},
 		{
 			"src":    "tag:server",
