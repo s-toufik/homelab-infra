@@ -48,6 +48,7 @@ releases:
   agent-runtime: 3.0.1
   agent-toolbox: 2.0.1
   kitchen-atelier: 1.0.1
+  tasker-service: 3.0.1
 images:
   openbao: quay.io/openbao/openbao:2.7.3
   rclone: docker.io/rclone/rclone:1.76.1
