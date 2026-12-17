@@ -1,0 +1,44 @@
+- name: Read the manifests of {{ cluster_bootstrap_seed }}
+  ansible.builtin.set_fact:
+    cluster_bootstrap_documents: >-
+      {{ lookup('ansible.builtin.file', cluster_bootstrap_work ~ '/render/' ~ cluster_role ~ '/'
+         ~ cluster_bootstrap_seed ~ '-' ~ cluster_role ~ '.yaml') | from_yaml_all | select | list }}
+
+- name: Apply the definitions of {{ cluster_bootstrap_seed }}
+  kubernetes.core.k8s:
+    kubeconfig: "{{ cluster_kubeconfig }}"
+    state: present
+    apply: true
+    server_side_apply:
+      field_manager: "{{ cluster_bootstrap_field_manager }}"
+      force_conflicts: true
+    definition: "{{ item }}"
+    wait: true
+    wait_condition:
+      type: Established
+  loop: "{{ cluster_bootstrap_documents | selectattr('kind', 'equalto', 'CustomResourceDefinition') | list }}"
+  loop_control:
+    label: "{{ item.metadata.name }}"
+
+- name: List the APIs the cluster serves
+  kubernetes.core.k8s_cluster_info:
+    kubeconfig: "{{ cluster_kubeconfig }}"
+  register: cluster_bootstrap_apis
+
+- name: Apply what the cluster can already take from {{ cluster_bootstrap_seed }}
+  kubernetes.core.k8s:
+    kubeconfig: "{{ cluster_kubeconfig }}"
+    state: present
+    apply: true
+    server_side_apply:
+      field_manager: "{{ cluster_bootstrap_field_manager }}"
+      force_conflicts: true
+    definition: "{{ item }}"
+    namespace: "{{ item.metadata.namespace | default(omit) }}"
+  loop: >-
+    {{ cluster_bootstrap_documents
+       | rejectattr('kind', 'equalto', 'CustomResourceDefinition')
+       | selectattr('apiVersion', 'in', cluster_bootstrap_apis.apis.keys() | list)
+       | list }}
+  loop_control:
+    label: "{{ item.kind }}/{{ item.metadata.name }}"

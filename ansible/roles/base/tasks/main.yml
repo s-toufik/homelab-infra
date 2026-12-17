@@ -1,0 +1,102 @@
+- name: Install the base packages
+  ansible.builtin.apt:
+    name: "{{ base_packages }}"
+    state: present
+    update_cache: true
+    cache_valid_time: 3600
+
+- name: Keep the clock in UTC
+  community.general.timezone:
+    name: Etc/UTC
+
+- name: Enable the daily unattended upgrades
+  ansible.builtin.copy:
+    dest: /etc/apt/apt.conf.d/20auto-upgrades
+    content: |
+      APT::Periodic::Update-Package-Lists "1";
+      APT::Periodic::Unattended-Upgrade "1";
+      APT::Periodic::AutocleanInterval "7";
+    mode: "0644"
+
+- name: Reboot after upgrades inside this server's window
+  ansible.builtin.template:
+    src: 52homelab-upgrades.j2
+    dest: /etc/apt/apt.conf.d/52homelab-upgrades
+    mode: "0644"
+
+- name: Create the journald drop-in folder
+  ansible.builtin.file:
+    path: /etc/systemd/journald.conf.d
+    state: directory
+    mode: "0755"
+
+- name: Cap the journal size
+  ansible.builtin.template:
+    src: journald.conf.j2
+    dest: /etc/systemd/journald.conf.d/homelab.conf
+    mode: "0644"
+  notify: Restart journald
+
+- name: Set the kernel parameters
+  ansible.posix.sysctl:
+    name: "{{ item.key }}"
+    value: "{{ item.value }}"
+    sysctl_file: /etc/sysctl.d/90-homelab.conf
+    reload: true
+  loop: "{{ base_sysctl | dict2items }}"
+
+- name: Load the software watchdog at boot
+  ansible.builtin.copy:
+    dest: /etc/modules-load.d/watchdog.conf
+    content: "softdog\n"
+    mode: "0644"
+
+- name: Load the software watchdog now
+  community.general.modprobe:
+    name: softdog
+    state: present
+
+- name: Create the systemd manager drop-in folder
+  ansible.builtin.file:
+    path: /etc/systemd/system.conf.d
+    state: directory
+    mode: "0755"
+
+- name: Let systemd feed the watchdog
+  ansible.builtin.copy:
+    dest: /etc/systemd/system.conf.d/watchdog.conf
+    content: |
+      [Manager]
+      RuntimeWatchdogSec=30s
+      RebootWatchdogSec=10min
+    mode: "0644"
+  notify: Reload the systemd manager
+
+- name: Turn swap off
+  ansible.builtin.command: swapoff -a
+  when: ansible_facts.swaptotal_mb | int > 0
+  changed_when: true
+
+- name: Remove swap from fstab
+  ansible.builtin.lineinfile:
+    path: /etc/fstab
+    regexp: '^[^#].*\sswap\s'
+    state: absent
+
+- name: Remove the swap file
+  ansible.builtin.file:
+    path: /swap.img
+    state: absent
+
+- name: Describe the internal interface
+  ansible.builtin.template:
+    src: "internal.{{ item }}.j2"
+    dest: "/etc/systemd/network/10-{{ internal_interface }}.{{ item }}"
+    mode: "0644"
+  loop:
+    - netdev
+    - network
+  notify: Reload networkd
+
+- name: Bring the internal interface up now
+  ansible.builtin.meta: flush_handlers

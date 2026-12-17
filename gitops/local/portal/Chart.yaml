@@ -1,0 +1,9 @@
+apiVersion: v2
+name: portal
+description: The homelab entrance - one tailnet name routing to every app
+type: application
+version: 1.0.0
+dependencies:
+  - name: lib
+    version: 1.0.0
+    repository: file://../lib

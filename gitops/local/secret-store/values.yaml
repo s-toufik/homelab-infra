@@ -1,0 +1,7 @@
+openbao:
+  path: kv
+  audience: openbao
+  role: external-secrets
+password:
+  length: 40
+  digits: 8

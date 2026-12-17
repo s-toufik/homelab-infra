@@ -1,0 +1,42 @@
+{
+  "$schema": "https://docs.renovatebot.com/renovate-schema.json",
+  "extends": ["github>s-toufik/ci-workflows//renovate/default"],
+  "packageRules": [
+    {
+      "matchFileNames": ["gitops/versions.yaml", "ansible/**"],
+      "matchUpdateTypes": ["major"],
+      "dependencyDashboardApproval": true
+    }
+  ],
+  "customManagers": [
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^gitops/versions\\.yaml$/"],
+      "matchStrings": ["\\n  (?<depName>[a-z0-9-]+):\\n    repo: (?<registryUrl>https://\\S+)\\n(?:    chart: (?<packageName>\\S+)\\n)?    version: (?<currentValue>\\S+)"],
+      "datasourceTemplate": "helm"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^gitops/versions\\.yaml$/"],
+      "matchStrings": ["\\n  [a-z0-9-]+: (?<depName>[a-z0-9.-]+\\.[a-z]+/[a-z0-9./_-]+):(?<currentValue>[\\w.+-]+)"],
+      "datasourceTemplate": "docker"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^ansible/inventory/group_vars/all\\.yml$/"],
+      "matchStrings": ["k3s_version: (?<currentValue>v\\S+)"],
+      "depNameTemplate": "k3s",
+      "packageNameTemplate": "k3s-io/k3s",
+      "datasourceTemplate": "github-releases"
+    },
+    {
+      "customType": "regex",
+      "managerFilePatterns": ["/^ansible/inventory/group_vars/all\\.yml$/"],
+      "matchStrings": ["garage_version: (?<currentValue>v\\S+)"],
+      "depNameTemplate": "garage",
+      "packageNameTemplate": "Deuxfleurs/garage",
+      "registryUrlTemplate": "https://git.deuxfleurs.fr",
+      "datasourceTemplate": "forgejo-tags"
+    }
+  ]
+}

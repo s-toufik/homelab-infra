@@ -1,0 +1,70 @@
+- name: Connect the first node to the others
+  ansible.builtin.uri:
+    url: "{{ garage_admin_url }}/v2/ConnectClusterNodes"
+    method: POST
+    headers:
+      Authorization: "Bearer {{ garage_secrets.admin_token }}"
+    body_format: json
+    body: >-
+      {{ ansible_play_hosts | difference([inventory_hostname]) | map('extract', hostvars)
+         | map(attribute='garage_node_id') | map(attribute='stdout') | list }}
+  when: ansible_play_hosts | length > 1
+  changed_when: false
+  no_log: true
+
+- name: Read the storage layout
+  ansible.builtin.uri:
+    url: "{{ garage_admin_url }}/v2/GetClusterLayout"
+    headers:
+      Authorization: "Bearer {{ garage_secrets.admin_token }}"
+  register: garage_layout
+  no_log: true
+
+- name: Describe every node's role
+  ansible.builtin.set_fact:
+    garage_roles: "{{ garage_roles | default([]) + [garage_role] }}"
+  vars:
+    garage_role:
+      id: "{{ hostvars[item].garage_node_id.stdout.split('@') | first }}"
+      zone: "{{ garage_zone }}"
+      capacity: "{{ hostvars[item].garage_capacity | human_to_bytes }}"
+      tags:
+        - "{{ hostvars[item].cluster_role }}"
+  loop: "{{ ansible_play_hosts }}"
+
+- name: Find the nodes without capacity
+  ansible.builtin.set_fact:
+    garage_new_roles: >-
+      {{ garage_roles | rejectattr('id', 'in', garage_layout.json.roles | map(attribute='id') | list) | list }}
+
+- name: Give the new nodes their capacity
+  when: garage_new_roles | length > 0
+  no_log: true
+  block:
+    - name: Stage the new roles
+      ansible.builtin.uri:
+        url: "{{ garage_admin_url }}/v2/UpdateClusterLayout"
+        method: POST
+        headers:
+          Authorization: "Bearer {{ garage_secrets.admin_token }}"
+        body_format: json
+        body:
+          roles: "{{ garage_new_roles }}"
+      changed_when: true
+
+    - name: Apply the new layout
+      ansible.builtin.uri:
+        url: "{{ garage_admin_url }}/v2/ApplyClusterLayout"
+        method: POST
+        headers:
+          Authorization: "Bearer {{ garage_secrets.admin_token }}"
+        body_format: json
+        body:
+          version: "{{ garage_layout.json.version + 1 }}"
+      changed_when: true
+
+- name: Create the buckets and keys
+  ansible.builtin.include_tasks: access.yml
+  loop: "{{ garage_access }}"
+  loop_control:
+    loop_var: garage_grant

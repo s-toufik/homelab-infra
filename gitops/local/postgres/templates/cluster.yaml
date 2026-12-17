@@ -1,0 +1,79 @@
+{{- $consumers := (include "postgres.consumers" . | fromJson).items }}
+apiVersion: postgresql.cnpg.io/v1
+kind: Cluster
+metadata:
+  name: postgres
+  namespace: {{ .Release.Namespace }}
+spec:
+  instances: {{ .Values.instances }}
+  imageName: {{ .Values.global.images.postgres }}
+  enableSuperuserAccess: false
+  storage:
+    size: {{ .Values.storage }}
+  resources:
+    {{- toYaml .Values.resources | nindent 4 }}
+  postgresql:
+    parameters:
+      {{- toYaml .Values.parameters | nindent 6 }}
+  monitoring:
+    enablePodMonitor: true
+  plugins:
+    - name: barman-cloud.cloudnative-pg.io
+      isWALArchiver: true
+      parameters:
+        barmanObjectName: garage
+  managed:
+    roles:
+      {{- range $consumers }}
+      - name: {{ .name | replace "-" "_" }}
+        ensure: present
+        login: true
+        passwordSecret:
+          name: role-{{ .name }}
+        {{- with .inRoles }}
+        inRoles:
+          {{- toYaml . | nindent 10 }}
+        {{- end }}
+      {{- end }}
+---
+apiVersion: barmancloud.cnpg.io/v1
+kind: ObjectStore
+metadata:
+  name: garage
+  namespace: {{ .Release.Namespace }}
+spec:
+  retentionPolicy: {{ .Values.backup.retention | quote }}
+  configuration:
+    destinationPath: s3://{{ .Values.backup.bucket }}/
+    endpointURL: {{ .Values.backup.endpoint }}
+    s3Credentials:
+      accessKeyId:
+        name: postgres-backup-s3
+        key: accessKeyId
+      secretAccessKey:
+        name: postgres-backup-s3
+        key: secretAccessKey
+      region:
+        name: postgres-backup-s3
+        key: region
+    wal:
+      compression: gzip
+    data:
+      compression: gzip
+---
+apiVersion: postgresql.cnpg.io/v1
+kind: ScheduledBackup
+metadata:
+  name: daily
+  namespace: {{ .Release.Namespace }}
+spec:
+  schedule: {{ .Values.backup.schedule | quote }}
+  backupOwnerReference: self
+  method: plugin
+  immediate: true
+  cluster:
+    name: postgres
+  pluginConfiguration:
+    name: barman-cloud.cloudnative-pg.io
+---
+{{ include "lib.external" (dict "name" "postgres-backup-s3" "namespace" .Release.Namespace "key" .Values.backup.secretKey "template" (dict "data" (dict "accessKeyId" "{{ .accessKeyId }}" "secretAccessKey" "{{ .secretAccessKey }}" "region" "garage"))) }}

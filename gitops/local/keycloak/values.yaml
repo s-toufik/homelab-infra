@@ -1,0 +1,33 @@
+realm: homelab
+resources:
+  requests:
+    cpu: 100m
+    memory: 512Mi
+  limits:
+    memory: 1Gi
+userRoles:
+  - app:tasker
+  - app:kitchen
+  - app:portal
+  - agent:supervisor
+platformClients:
+  grafana:
+    host: grafana
+    redirects:
+      - /login/generic_oauth
+  argocd:
+    host: argocd
+    redirects:
+      - /auth/callback
+    localRedirects:
+      - http://localhost:8085/auth/callback
+  openbao:
+    host: bao
+    redirects:
+      - /ui/vault/auth/oidc/oidc/callback
+    localRedirects:
+      - http://localhost:8250/oidc/callback
+portal:
+  host: homelab
+  localOrigins:
+    - http://localhost:4200

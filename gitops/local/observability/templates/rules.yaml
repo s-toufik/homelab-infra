@@ -1,0 +1,79 @@
+apiVersion: monitoring.coreos.com/v1
+kind: PrometheusRule
+metadata:
+  name: homelab
+  namespace: {{ .Release.Namespace }}
+spec:
+  groups:
+    - name: homelab.endpoints
+      rules:
+        - alert: EndpointDown
+          expr: probe_success == 0
+          for: 5m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ "{{" }} $labels.instance {{ "}}" }} is not answering"
+            description: "The tailnet probe has failed for five minutes."
+    - name: homelab.delivery
+      rules:
+        - alert: ApplicationOutOfSync
+          expr: argocd_app_info{sync_status="OutOfSync"} == 1
+          for: 30m
+          labels:
+            severity: warning
+          annotations:
+            summary: "{{ "{{" }} $labels.name {{ "}}" }} is out of sync"
+            description: "Argo CD has not synced this application for thirty minutes."
+        - alert: ApplicationUnhealthy
+          expr: argocd_app_info{health_status!~"Healthy|Progressing"} == 1
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ "{{" }} $labels.name {{ "}}" }} is {{ "{{" }} $labels.health_status {{ "}}" }}"
+            description: "Argo CD reports this application unhealthy for fifteen minutes."
+    - name: homelab.secrets
+      rules:
+        - alert: ExternalSecretFailing
+          expr: externalsecret_status_condition{condition="Ready",status="False"} == 1
+          for: 15m
+          labels:
+            severity: critical
+          annotations:
+            summary: "{{ "{{" }} $labels.namespace {{ "}}" }}/{{ "{{" }} $labels.name {{ "}}" }} cannot read OpenBao"
+            description: "External Secrets has not synced this secret for fifteen minutes."
+        - alert: OpenBaoSealed
+          expr: vault_core_unsealed == 0
+          for: 2m
+          labels:
+            severity: critical
+          annotations:
+            summary: "OpenBao is sealed"
+            description: "No secret can be read or rotated until OpenBao unseals."
+    - name: homelab.backups
+      rules:
+        - alert: GarageNodeDown
+          expr: up{job="garage"} == 0
+          for: 10m
+          labels:
+            severity: critical
+          annotations:
+            summary: "Garage on {{ "{{" }} $labels.cluster {{ "}}" }} is down"
+            description: "Backups of that server cannot be written."
+        - alert: PostgresBackupStale
+          expr: time() - cnpg_collector_last_available_backup_timestamp > 2 * 86400
+          for: 1h
+          labels:
+            severity: critical
+          annotations:
+            summary: "The last PostgreSQL base backup is older than two days"
+            description: "Check the ScheduledBackup and the barman-cloud plugin."
+        - alert: OpenBaoSnapshotStale
+          expr: time() - kube_cronjob_status_last_successful_time{cronjob="openbao-snapshot"} > 2 * 86400
+          for: 1h
+          labels:
+            severity: critical
+          annotations:
+            summary: "The last OpenBao snapshot is older than two days"
+            description: "Check the openbao-snapshot CronJob."

@@ -1,0 +1,15 @@
+internal_interface: internal0
+internal_ip: 10.250.0.1
+k3s_version: v1.37.3+k3s1
+garage_version: v2.6.0
+garage_zone: home
+garage_access:
+  - key: k3s-hub
+    bucket: etcd-hub
+  - key: k3s-workloads
+    bucket: etcd-workloads
+  - key: cnpg
+    bucket: postgres
+  - key: openbao
+    bucket: openbao
+cluster_kubeconfig: /etc/rancher/k3s/k3s.yaml

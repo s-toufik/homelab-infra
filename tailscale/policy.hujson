@@ -1,0 +1,84 @@
+{
+	"tagOwners": {
+		"tag:server":           ["autogroup:admin"],
+		"tag:k8s-operator":     ["autogroup:admin"],
+		"tag:hub-api":          ["tag:k8s-operator"],
+		"tag:workloads-api":    ["tag:k8s-operator"],
+		"tag:hub-egress":       ["tag:k8s-operator"],
+		"tag:workloads-egress": ["tag:k8s-operator"],
+		"tag:k8s-ingress":      ["tag:k8s-operator"],
+		"tag:hub-telemetry":    ["tag:k8s-operator"],
+	},
+
+	"autoApprovers": {
+		"services": {
+			"svc:*": ["tag:k8s-ingress", "tag:hub-telemetry", "tag:hub-api", "tag:workloads-api"],
+		},
+	},
+
+	"grants": [
+		{
+			"src": ["autogroup:admin"],
+			"dst": ["tag:hub-api", "tag:workloads-api"],
+			"ip":  ["tcp:443"],
+			"app": {
+				"tailscale.com/cap/kubernetes": [{"impersonate": {"groups": ["system:masters"]}}],
+			},
+		},
+		{
+			"src": ["tag:hub-egress"],
+			"dst": ["tag:workloads-api"],
+			"ip":  ["tcp:443"],
+			"app": {
+				"tailscale.com/cap/kubernetes": [{"impersonate": {"groups": ["homelab:argocd"]}}],
+			},
+		},
+		{
+			"src": ["autogroup:member", "tag:hub-egress", "tag:workloads-egress"],
+			"dst": ["tag:k8s-ingress"],
+			"ip":  ["tcp:443"],
+		},
+		{
+			"src": ["tag:workloads-egress"],
+			"dst": ["tag:hub-telemetry"],
+			"ip":  ["tcp:443"],
+		},
+		{
+			"src": ["tag:server"],
+			"dst": ["tag:server"],
+			"ip":  ["tcp:3901"],
+		},
+		{
+			"src": ["autogroup:admin"],
+			"dst": ["tag:server"],
+			"ip":  ["icmp:*"],
+		},
+	],
+
+	"ssh": [
+		{
+			"action": "accept",
+			"src":    ["autogroup:admin"],
+			"dst":    ["tag:server"],
+			"users":  ["root"],
+		},
+	],
+
+	"tests": [
+		{
+			"src":    "tag:hub-egress",
+			"accept": ["tag:workloads-api:443", "tag:k8s-ingress:443"],
+			"deny":   ["tag:hub-api:443", "tag:hub-telemetry:443", "tag:server:3901"],
+		},
+		{
+			"src":    "tag:workloads-egress",
+			"accept": ["tag:k8s-ingress:443", "tag:hub-telemetry:443"],
+			"deny":   ["tag:hub-api:443", "tag:workloads-api:443"],
+		},
+		{
+			"src":    "tag:server",
+			"accept": ["tag:server:3901"],
+			"deny":   ["tag:k8s-ingress:443", "tag:workloads-api:443"],
+		},
+	],
+}

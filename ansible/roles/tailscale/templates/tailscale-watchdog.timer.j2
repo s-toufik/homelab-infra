@@ -1,0 +1,9 @@
+[Unit]
+Description=Check tailscaled every {{ tailscale_watchdog_interval }}
+
+[Timer]
+OnBootSec=5min
+OnUnitActiveSec={{ tailscale_watchdog_interval }}
+
+[Install]
+WantedBy=timers.target

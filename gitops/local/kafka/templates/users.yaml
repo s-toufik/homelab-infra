@@ -1,0 +1,51 @@
+{{- range $name, $app := .Values.global.apps }}
+{{- with $app.kafka }}
+{{- $key := printf "%s/kafka/%s" $.Values.global.cluster $name }}
+---
+{{ include "lib.generated" (dict "name" (printf "kafka-user-%s" $name) "namespace" $.Release.Namespace "key" $key) }}
+---
+{{ include "lib.external" (dict "name" (printf "kafka-user-%s" $name) "namespace" $.Release.Namespace "key" $key) }}
+---
+apiVersion: kafka.strimzi.io/v1
+kind: KafkaUser
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    strimzi.io/cluster: kafka
+spec:
+  authentication:
+    type: scram-sha-512
+    password:
+      valueFrom:
+        secretKeyRef:
+          name: kafka-user-{{ $name }}
+          key: password
+  authorization:
+    type: simple
+    acls:
+      {{- range .read }}
+      - resource:
+          type: topic
+          name: {{ . }}
+          patternType: literal
+        operations: [Read, Describe]
+      {{- end }}
+      {{- range .write }}
+      - resource:
+          type: topic
+          name: {{ . }}
+          patternType: literal
+        operations: [Write, Describe]
+      {{- end }}
+      {{- range .groups }}
+      - resource:
+          type: group
+          name: {{ . }}
+          patternType: literal
+        operations: [Read]
+      {{- end }}
+---
+{{ include "lib.external" (dict "name" (printf "%s-kafka" $name) "namespace" "apps" "key" $key "template" (dict "data" (dict "KAFKA_SERVERS" (printf "kafka-kafka-bootstrap.%s.svc:9092" $.Release.Namespace) "KAFKA_USERNAME" $name "KAFKA_PASSWORD" "{{ .password }}" "KAFKA_MECHANISM" "SCRAM-SHA-512"))) }}
+{{- end }}
+{{- end }}

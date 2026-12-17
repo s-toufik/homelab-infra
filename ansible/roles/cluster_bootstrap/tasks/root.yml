@@ -1,0 +1,34 @@
+- name: Create the root application
+  kubernetes.core.k8s:
+    kubeconfig: "{{ cluster_kubeconfig }}"
+    state: present
+    apply: true
+    server_side_apply:
+      field_manager: ansible
+      force_conflicts: true
+    definition:
+      apiVersion: argoproj.io/v1alpha1
+      kind: Application
+      metadata:
+        name: homelab
+        namespace: argocd
+      spec:
+        project: default
+        destination:
+          server: https://kubernetes.default.svc
+          namespace: argocd
+        source:
+          repoURL: "{{ site.repository }}"
+          path: gitops
+          targetRevision: "{{ cluster_bootstrap_revision }}"
+          helm:
+            valueFiles:
+              - versions.yaml
+            valuesObject:
+              site: "{{ site | combine({'revision': cluster_bootstrap_revision}) }}"
+        syncPolicy:
+          automated:
+            prune: true
+            selfHeal: true
+          syncOptions:
+            - ServerSideApply=true

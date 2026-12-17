@@ -1,0 +1,143 @@
+{{- $tailnet := .Values.global.site.tailnet }}
+{{- $roles := (include "keycloak.roles" . | fromJson).items }}
+{{- $appClients := include "keycloak.clients" . | fromJson }}
+apiVersion: v1
+kind: ConfigMap
+metadata:
+  name: keycloak-realm
+  namespace: {{ .Release.Namespace }}
+data:
+  realm.yaml: |
+    realm: {{ .Values.realm }}
+    enabled: true
+    displayName: Homelab
+    sslRequired: external
+    registrationAllowed: false
+    resetPasswordAllowed: false
+    rememberMe: false
+    loginWithEmailAllowed: false
+    duplicateEmailsAllowed: false
+    editUsernameAllowed: false
+    bruteForceProtected: true
+    permanentLockout: false
+    failureFactor: 5
+    waitIncrementSeconds: 60
+    maxFailureWaitSeconds: 900
+    passwordPolicy: length(12) and notUsername and passwordHistory(5)
+    accessTokenLifespan: 300
+    ssoSessionIdleTimeout: 28800
+    ssoSessionMaxLifespan: 28800
+    roles:
+      realm:
+        {{- range $roles }}
+        - name: {{ . | quote }}
+        {{- end }}
+    groups:
+      - name: homelab-admins
+        realmRoles:
+          {{- range $roles }}
+          - {{ . | quote }}
+          {{- end }}
+      - name: homelab-users
+        realmRoles:
+          {{- range .Values.userRoles }}
+          - {{ . | quote }}
+          {{- end }}
+    clientScopes:
+      - name: groups
+        protocol: openid-connect
+        attributes:
+          include.in.token.scope: "true"
+        protocolMappers:
+          - name: groups
+            protocol: openid-connect
+            protocolMapper: oidc-group-membership-mapper
+            config:
+              claim.name: groups
+              full.path: "false"
+              id.token.claim: "true"
+              access.token.claim: "true"
+              userinfo.token.claim: "true"
+      - name: homelab-api
+        protocol: openid-connect
+        attributes:
+          include.in.token.scope: "false"
+        protocolMappers:
+          - name: audience
+            protocol: openid-connect
+            protocolMapper: oidc-audience-mapper
+            config:
+              included.custom.audience: homelab-api
+              access.token.claim: "true"
+              id.token.claim: "false"
+    clients:
+      - clientId: portal
+        name: Homelab
+        publicClient: true
+        standardFlowEnabled: true
+        directAccessGrantsEnabled: false
+        rootUrl: https://{{ .Values.portal.host }}.{{ $tailnet }}
+        redirectUris:
+          - https://{{ .Values.portal.host }}.{{ $tailnet }}/*
+          {{- range .Values.portal.localOrigins }}
+          - {{ . }}/*
+          {{- end }}
+        webOrigins:
+          - https://{{ .Values.portal.host }}.{{ $tailnet }}
+          {{- range .Values.portal.localOrigins }}
+          - {{ . }}
+          {{- end }}
+        attributes:
+          pkce.code.challenge.method: S256
+          post.logout.redirect.uris: {{ prepend .Values.portal.localOrigins (printf "https://%s.%s" .Values.portal.host $tailnet) | join "/*##" }}/*
+        defaultClientScopes: [basic, profile, email, roles, groups, homelab-api]
+        protocolMappers:
+          - name: realm roles
+            protocol: openid-connect
+            protocolMapper: oidc-usermodel-realm-role-mapper
+            config:
+              claim.name: roles
+              multivalued: "true"
+              id.token.claim: "true"
+              access.token.claim: "false"
+              userinfo.token.claim: "false"
+      {{- range $name, $client := .Values.platformClients }}
+      - clientId: {{ $name }}
+        publicClient: false
+        clientAuthenticatorType: client-secret
+        secret: $(env:{{ include "keycloak.secretEnv" $name }})
+        standardFlowEnabled: true
+        directAccessGrantsEnabled: false
+        rootUrl: https://{{ $client.host }}.{{ $tailnet }}
+        redirectUris:
+          {{- range $client.redirects }}
+          - https://{{ $client.host }}.{{ $tailnet }}{{ . }}
+          {{- end }}
+          {{- range $client.localRedirects }}
+          - {{ . }}
+          {{- end }}
+        attributes:
+          pkce.code.challenge.method: S256
+          post.logout.redirect.uris: https://{{ $client.host }}.{{ $tailnet }}/*
+        defaultClientScopes: [basic, profile, email, roles, groups]
+      {{- end }}
+      {{- range $name, $client := $appClients }}
+      - clientId: {{ $name }}
+        publicClient: false
+        clientAuthenticatorType: client-secret
+        secret: $(env:{{ include "keycloak.secretEnv" $name }})
+        standardFlowEnabled: false
+        directAccessGrantsEnabled: false
+        serviceAccountsEnabled: true
+        defaultClientScopes: [basic, roles, homelab-api]
+      {{- end }}
+    users:
+      {{- range $name, $client := $appClients }}
+      - username: service-account-{{ $name }}
+        enabled: true
+        serviceAccountClientId: {{ $name }}
+        realmRoles:
+          {{- range $client.roles }}
+          - {{ . | quote }}
+          {{- end }}
+      {{- end }}

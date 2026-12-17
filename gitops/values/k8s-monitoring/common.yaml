@@ -1,0 +1,41 @@
+collectors:
+  alloy-logs:
+    presets:
+      - filesystem-log-reader
+      - daemonset
+  alloy-receiver:
+    presets:
+      - deployment
+      - otel-receiver
+  alloy-singleton:
+    presets:
+      - singleton
+podLogsViaLoki:
+  enabled: true
+  collector: alloy-logs
+  destinations:
+    - loki
+nodeLogs:
+  enabled: true
+  collector: alloy-logs
+  destinations:
+    - loki
+clusterEvents:
+  enabled: true
+  collector: alloy-singleton
+  destinations:
+    - loki
+applicationObservability:
+  enabled: true
+  collector: alloy-receiver
+  destinations:
+    - prometheus
+    - tempo
+  logs:
+    enabled: false
+  receivers:
+    otlp:
+      grpc:
+        enabled: true
+      http:
+        enabled: true

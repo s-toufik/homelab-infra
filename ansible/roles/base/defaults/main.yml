@@ -1,0 +1,16 @@
+base_reboot_time: "04:00"
+base_journal_max_use: 1G
+base_packages:
+  - ca-certificates
+  - curl
+  - jq
+  - nftables
+  - python3-kubernetes
+  - unattended-upgrades
+base_sysctl:
+  kernel.panic: 10
+  kernel.panic_on_oops: 1
+  vm.panic_on_oom: 0
+  vm.overcommit_memory: 1
+  fs.inotify.max_user_instances: 8192
+  fs.inotify.max_user_watches: 1048576

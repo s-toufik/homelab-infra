@@ -1,0 +1,52 @@
+- name: Read the client secret Keycloak generated for OpenBao
+  community.hashi_vault.vault_read:
+    path: kv/data/shared/oidc/openbao
+  register: openbao_oidc_secret
+  failed_when: false
+  no_log: true
+
+- name: Wait for Keycloak before enabling sign-in
+  ansible.builtin.debug:
+    msg: Keycloak has not created the OpenBao client yet; run make openbao again once Keycloak is up.
+  when: openbao_oidc_secret.data is not defined
+
+- name: Enable sign-in with Keycloak
+  when: openbao_oidc_secret.data is defined
+  block:
+    - name: Enable the OIDC method
+      community.hashi_vault.vault_write:
+        path: sys/auth/oidc
+        data:
+          type: oidc
+      when: "'oidc/' not in openbao_auth.data.data"
+
+    - name: Point the OIDC method at Keycloak
+      community.hashi_vault.vault_write:
+        path: auth/oidc/config
+        data:
+          oidc_discovery_url: "https://keycloak.{{ site.tailnet }}/realms/homelab"
+          oidc_client_id: openbao
+          oidc_client_secret: "{{ openbao_oidc_secret.data.data.data.clientSecret }}"
+          default_role: admin
+      no_log: true
+
+    - name: Let the administrators in
+      community.hashi_vault.vault_write:
+        path: auth/oidc/role/admin
+        data:
+          user_claim: preferred_username
+          groups_claim: groups
+          oidc_scopes:
+            - openid
+            - profile
+            - groups
+          bound_claims:
+            groups:
+              - "{{ openbao_admin_group }}"
+          allowed_redirect_uris:
+            - "https://bao.{{ site.tailnet }}/ui/vault/auth/oidc/oidc/callback"
+            - http://localhost:8250/oidc/callback
+          token_policies:
+            - admin
+          token_ttl: 1h
+          token_max_ttl: 8h

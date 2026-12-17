@@ -1,0 +1,36 @@
+{{- range $name, $app := .Values.apps }}
+{{- $chart := $app.chart | default $name }}
+{{- $version := index ($.Values.releases | default dict) $chart }}
+{{- if $version }}
+---
+apiVersion: argoproj.io/v1alpha1
+kind: Application
+metadata:
+  name: {{ $name }}
+  namespace: argocd
+  annotations:
+    argocd.argoproj.io/sync-wave: "20"
+  finalizers:
+    - resources-finalizer.argocd.argoproj.io
+  labels:
+    homelab/kind: app
+    homelab/cluster: workloads
+spec:
+  project: apps
+  destination:
+    name: workloads
+    namespace: apps
+  source:
+    repoURL: {{ $.Values.site.registry }}/charts
+    chart: {{ $chart }}
+    targetRevision: {{ $version | quote }}
+    helm:
+      releaseName: {{ $name }}
+      valuesObject:
+        {{- $values := deepCopy ($app.values | default dict) }}
+        {{- include "homelab.merge" (dict "base" $values "overlay" (dict "global" (dict "site" $.Values.site "cluster" "workloads" "app" (omit $app "chart" "values")))) }}
+        {{- toYaml $values | nindent 8 }}
+  syncPolicy:
+    {{- include "homelab.syncPolicy" . | nindent 4 }}
+{{- end }}
+{{- end }}

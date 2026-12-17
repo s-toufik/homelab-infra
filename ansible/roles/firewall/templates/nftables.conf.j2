@@ -1,0 +1,17 @@
+#!/usr/sbin/nft -f
+table inet homelab
+delete table inet homelab
+
+table inet homelab {
+  chain input {
+    type filter hook input priority filter - 10; policy drop;
+    ct state established,related accept
+    ct state invalid drop
+    iifname { {% for interface in firewall_trusted_interfaces %}"{{ interface }}"{{ ", " if not loop.last }}{% endfor %} } accept
+    udp dport {{ firewall_tailscale_port }} accept
+    udp dport 68 accept
+    udp dport 546 accept
+    icmpv6 type { nd-neighbor-solicit, nd-neighbor-advert, nd-router-advert, nd-router-solicit } accept
+    icmp type { destination-unreachable, time-exceeded } accept
+  }
+}
