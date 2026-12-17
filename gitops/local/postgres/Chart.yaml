@@ -1,0 +1,9 @@
+apiVersion: v2
+name: postgres
+description: The PostgreSQL cluster, its backups, and one database and role per consumer
+type: application
+version: 1.0.0
+dependencies:
+  - name: lib
+    version: 1.0.0
+    repository: file://../lib

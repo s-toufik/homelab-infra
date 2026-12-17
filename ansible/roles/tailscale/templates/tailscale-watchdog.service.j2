@@ -1,0 +1,7 @@
+[Unit]
+Description=Restart tailscaled when it is not running
+After=tailscaled.service
+
+[Service]
+Type=oneshot
+ExecStart=/bin/sh -c 'state=$(tailscale status --json 2>/dev/null | jq -r .BackendState); [ "$state" = Running ] || systemctl restart tailscaled'

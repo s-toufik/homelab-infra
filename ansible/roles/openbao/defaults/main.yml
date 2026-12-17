@@ -1,0 +1,20 @@
+openbao_url: "https://bao.{{ site.tailnet }}"
+openbao_init_file: "{{ lookup('ansible.builtin.env', 'HOME') }}/.homelab/openbao-init.json"
+openbao_namespace: openbao
+openbao_pod: openbao-0
+openbao_recovery_shares: 5
+openbao_recovery_threshold: 3
+openbao_issuer: https://kubernetes.default.svc.cluster.local
+openbao_audience: openbao
+openbao_clusters:
+  - hub
+  - workloads
+openbao_shared_writers:
+  - workloads
+openbao_admin_group: homelab-admins
+openbao_service_account_key: /var/lib/rancher/k3s/server/tls/service.key
+openbao_garage_secrets:
+  - key: cnpg
+    path: workloads/garage/cnpg
+  - key: openbao
+    path: hub/garage/openbao

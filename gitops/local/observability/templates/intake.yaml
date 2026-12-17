@@ -1,0 +1,4 @@
+{{- range .Values.intake }}
+---
+{{ include "lib.ingress" (dict "name" (printf "intake-%s" .host) "namespace" $.Release.Namespace "host" .host "proxyGroup" "telemetry" "paths" (list (dict "service" .service "port" .port))) }}
+{{- end }}

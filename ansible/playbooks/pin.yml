@@ -1,0 +1,8 @@
+- name: Point the root application at a revision
+  hosts: hub[0]
+  gather_facts: false
+  tasks:
+    - name: Update the root application
+      ansible.builtin.include_role:
+        name: cluster_bootstrap
+        tasks_from: root

@@ -1,264 +1,138 @@
-SHELL        := bash
-.SHELLFLAGS  := -eu -o pipefail -c
+SHELL := /bin/bash
 .DEFAULT_GOAL := help
-MAKEFLAGS    += --no-print-directory
 
-NS := homelab
-R ?=
-G ?=
-S ?=
-LABEL  := $(if $(R),name=$(R),$(if $(G),group=$(G),$(if $(S),scope=$(S),)))
-SELECT := $(if $(LABEL),-l $(LABEL),)
-TAIL ?= 200
-ACCOUNT ?=
-SECRET ?=
-KEY ?=
-
-##@ Setup
+INVENTORY := ansible/inventory/hosts.yml
+TAILSCALE ?= /Applications/Tailscale.app/Contents/MacOS/Tailscale
+TAILNET = $(shell yq '.all.vars.site.tailnet' $(INVENTORY))
+OWNER = $(shell yq '.all.vars.site.registry' $(INVENTORY) | cut -d/ -f2)
+BAO = BAO_ADDR=https://bao.$(TAILNET) bao
+PLAYBOOK = cd ansible && uv run ansible-playbook
+LIMIT ?=
+REVISION ?= *
+KUBECONFORM = kubeconform -strict -summary -kubernetes-version 1.37.0 -ignore-missing-schemas \
+	-schema-location default \
+	-schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json'
 
 .PHONY: help
-help: ## Show this help
-	@awk 'BEGIN {FS = ":.*##"; printf "\nUsage: make \033[36m<target>\033[0m [R=<release> | G=<group> | S=<scope>]\n"} \
-	  /^[a-zA-Z0-9_-]+:.*?##/ { printf "  \033[36m%-16s\033[0m %s\n", $$1, $$2 } \
-	  /^##@/ { printf "\n\033[1m%s\033[0m\n", substr($$0, 5) }' $(MAKEFILE_LIST)
-	@echo
+help: ## List the targets
+	@grep -hE '^[a-z-]+:.*## ' $(MAKEFILE_LIST) | awk -F ':.*## ' '{printf "  %-16s %s\n", $$1, $$2}'
 
-.PHONY: local
-local: ## Write environments/local.yaml from this machine's Tailscale name and address
-	@./scripts/local.sh
+.PHONY: deps
+deps: ## Install the Python tools and the Ansible collections of this repository
+	uv sync
+	uv run ansible-galaxy collection install -r ansible/requirements.yml -p ansible/collections
 
-.PHONY: secrets
-secrets: ## Create every missing password and key as a Kubernetes Secret
-	@./scripts/secrets.sh
+.PHONY: servers
+servers: ## Configure every server, or only LIMIT=<host>
+	$(PLAYBOOK) playbooks/servers.yml $(if $(LIMIT),--limit $(LIMIT))
 
-.PHONY: secrets-list
-secrets-list: ## List the Secrets and their keys (no values)
-	@./scripts/secrets.sh list
+.PHONY: bootstrap
+bootstrap: ## Seed both clusters and hand them to Argo CD; REVISION=<git ref> follows a branch
+	$(PLAYBOOK) playbooks/bootstrap.yml -e 'cluster_bootstrap_revision=$(REVISION)'
 
-.PHONY: show-secrets
-show-secrets: ## Show every password and key, with its value (yours to keep out of git and chats)
-	@./scripts/secrets.sh show
+.PHONY: openbao
+openbao: ## Initialise OpenBao once, then apply its configuration
+	$(PLAYBOOK) playbooks/openbao.yml
+
+.PHONY: pin
+pin: ## Deploy homelab-infra at VERSION=vA.B.C (or any git ref) instead of the newest tag
+	@test -n "$(VERSION)" || { echo "VERSION=vA.B.C is required"; exit 1; }
+	$(PLAYBOOK) playbooks/pin.yml -e 'cluster_bootstrap_revision=$(VERSION)'
+
+.PHONY: unpin
+unpin: ## Follow the newest homelab-infra tag again
+	$(PLAYBOOK) playbooks/pin.yml -e 'cluster_bootstrap_revision=*'
+
+.PHONY: kubeconfig
+kubeconfig: ## Add the hub and workloads contexts to ~/.kube/config
+	$(TAILSCALE) configure kubeconfig hub-api
+	$(TAILSCALE) configure kubeconfig workloads-api
+	kubectl config rename-context hub-api.$(TAILNET) hub
+	kubectl config rename-context workloads-api.$(TAILNET) workloads
+
+.PHONY: status
+status: ## Show the nodes and every Argo CD application
+	kubectl --context hub get nodes
+	kubectl --context workloads get nodes
+	kubectl --context hub -n argocd get applications \
+		-o custom-columns='NAME:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status,REVISION:.status.sync.revision'
+
+.PHONY: deploy
+deploy: ## Deploy APP=<app> at VERSION=<X.Y.Z or X.Y.Z-snapshot.N>
+	@test -n "$(APP)" -a -n "$(VERSION)" || { echo "APP=<app> VERSION=<version> are required"; exit 1; }
+	gh workflow run promote.yml -R $(OWNER)/homelab-infra -f app=$(APP) -f version=$(VERSION)
+
+.PHONY: login
+login: ## Sign in to OpenBao with Keycloak
+	$(BAO) login -method=oidc
 
 .PHONY: secret-set
-secret-set: ## Type a value yourself: make secret-set SECRET=agent-runtime KEY=llm-api-key
-	@./scripts/secrets.sh set "$(SECRET)" "$(KEY)"
+secret-set: ## Store KEYS="<key> ..." at SECRET=<cluster>/<path>, asking each value
+	@test -n "$(SECRET)" -a -n "$(KEYS)" || { echo 'SECRET=<path> KEYS="<key> ..." are required'; exit 1; }
+	@pairs=(); for key in $(KEYS); do read -rsp "$$key: " value; echo; pairs+=("$$key=$$value"); done; \
+	if $(BAO) kv get -mount=kv $(SECRET) >/dev/null 2>&1; then $(BAO) kv patch -mount=kv $(SECRET) "$${pairs[@]}"; \
+	else $(BAO) kv put -mount=kv $(SECRET) "$${pairs[@]}"; fi
 
 .PHONY: secret-rotate
-secret-rotate: ## Replace a generated value: make secret-rotate SECRET=tasker-gateway KEY=secret
-	@./scripts/secrets.sh rotate "$(SECRET)" "$(KEY)"
+secret-rotate: ## Give KEY (default password) at SECRET=<path> a new random value
+	@test -n "$(SECRET)" || { echo 'SECRET=<path> is required'; exit 1; }
+	@$(BAO) kv patch -mount=kv $(SECRET) $(or $(KEY),password)="$$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 40)"
 
-.PHONY: toolbox-token
-toolbox-token: ## Store agent-toolbox's service token if missing (RENEW=1 for a new one, e.g. after rotating its key)
-	@./scripts/secrets.sh toolbox-token $(if $(RENEW),--renew)
+.PHONY: user-add
+user-add: ## Create USER=<name> in GROUP=<homelab-users|homelab-admins>, asking a first password
+	@test -n "$(USER)" || { echo 'USER=<name> is required'; exit 1; }
+	@read -rsp "first password for $(USER): " password; echo; \
+	kubectl --context workloads -n identity exec -i deploy/keycloak -- sh -ec '\
+		kc="/opt/keycloak/bin/kcadm.sh"; cfg=/tmp/kcadm-$$$$.config; \
+		$$kc config credentials --config $$cfg --server http://localhost:8080 --realm master \
+			--user "$$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$$KC_BOOTSTRAP_ADMIN_PASSWORD"; \
+		$$kc create users --config $$cfg -r homelab -s username="$$1" -s enabled=true \
+			-s "groups=[\"$$2\"]" -s "requiredActions=[\"UPDATE_PASSWORD\",\"CONFIGURE_TOTP\"]"; \
+		$$kc set-password --config $$cfg -r homelab --username "$$1" --new-password "$$(cat)" --temporary' \
+		sh "$(USER)" "$(or $(GROUP),homelab-users)" <<<"$$password"
+
+.PHONY: user-disable
+user-disable: ## Disable USER=<name>
+	@test -n "$(USER)" || { echo 'USER=<name> is required'; exit 1; }
+	kubectl --context workloads -n identity exec deploy/keycloak -- sh -ec '\
+		kc="/opt/keycloak/bin/kcadm.sh"; cfg=/tmp/kcadm-$$$$.config; \
+		$$kc config credentials --config $$cfg --server http://localhost:8080 --realm master \
+			--user "$$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$$KC_BOOTSTRAP_ADMIN_PASSWORD"; \
+		id=$$($$kc get users --config $$cfg -r homelab -q exact=true -q username="$$1" --fields id --format csv --noquotes); \
+		$$kc update users/$$id --config $$cfg -r homelab -s enabled=false' sh "$(USER)"
+
+.PHONY: kafka-consume
+kafka-consume: ## Print the messages of TOPIC=<topic>, read as the app APP=<app>
+	@test -n "$(TOPIC)" -a -n "$(APP)" || { echo 'TOPIC=<topic> APP=<app> are required'; exit 1; }
+	@kubectl --context workloads -n kafka get secret kafka-user-$(APP) -o jsonpath='{.data.password}' | base64 -d | \
+	kubectl --context workloads -n kafka exec -i kafka-combined-0 -- sh -ec '\
+		config=/tmp/consumer-$$$$.properties; \
+		printf "security.protocol=SASL_PLAINTEXT\nsasl.mechanism=SCRAM-SHA-512\nsasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule required username=\"%s\" password=\"%s\";\n" "$$1" "$$(cat)" > $$config; \
+		/opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --consumer.config $$config \
+			--topic "$$2" --from-beginning --timeout-ms 10000' sh "$(APP)" "$(TOPIC)"
+
+.PHONY: render
+render: ## Render every component of both clusters into .cache/render
+	uv run python tools/render.py
+
+.PHONY: lint
+lint: ## Lint the YAML, the playbooks, the charts and the tools
+	uv run yamllint -c .yamllint ansible gitops/values tailscale .github
+	cd ansible && uv run ansible-lint
+	uv run ruff format --check tools
+	uv run ruff check tools
+	uv run ty check tools
+	@for chart in gitops/local/*/; do helm dependency build "$$chart" >/dev/null; done
+	@for chart in gitops/local/*/; do helm lint "$$chart" -f gitops/site.example.yaml -f tools/lint-values.yaml >/dev/null || exit 1; done
+	helm lint gitops -f gitops/versions.yaml -f gitops/site.example.yaml
 
 .PHONY: validate
-validate: ## Check before deploying: tools, cluster, firewall, Secrets, the train renders, ports, configs
-	@./scripts/validate.sh
+validate: render ## Validate the rendered manifests and the tailnet policy
+	$(KUBECONFORM) .cache/render
+	helm template homelab gitops -f gitops/versions.yaml -f gitops/site.example.yaml \
+		-f <(yq '{"releases": ([.apps | to_entries[] | {(.value.chart // .key): "0.0.0"}] | .[] as $$i ireduce ({}; . * $$i))}' gitops/values.yaml) \
+		| $(KUBECONFORM)
+	uv run python tools/policy.py tailscale/policy.hujson
 
-##@ Deploy (helmfile)
-
-.PHONY: diff
-diff: ## Show what apply would change [R=… | G=… | S=…]
-	@helmfile $(SELECT) diff
-
-.PHONY: apply
-apply: ## Install or upgrade what changed [R=… | G=… | S=…]
-	@helmfile $(SELECT) apply
-
-.PHONY: sync
-sync: ## Install or upgrade even without changes, re-running deploy jobs [R=… | G=… | S=…]
-	@helmfile $(SELECT) sync
-
-.PHONY: template
-template: ## Print the rendered Kubernetes manifests [R=… | G=… | S=…]
-	@helmfile $(SELECT) template
-
-.PHONY: releases
-releases: ## Releases on the server, their chart and app version
-	@helm list -A
-
-.PHONY: rollback
-rollback: ## Go back to a release's previous revision: make rollback R=<release>
-	@[ -n "$(R)" ] || { echo "Usage: make rollback R=<release>"; exit 1; }
-	@helm -n $(NS) rollback $(R)
-
-.PHONY: pull
-pull: ## Download the images again, same version (a tag rebuilt on GitHub), then make restart: R=… | G=… | S=…
-	@./scripts/rollout.sh pull "$(LABEL)"
-
-.PHONY: restart
-restart: ## Restart the pods and wait until they're ready (same version and settings): R=… | G=… | S=…
-	@./scripts/rollout.sh restart "$(LABEL)"
-
-##@ Inspect
-
-.PHONY: status ps
-status: ## Pods, their state and restarts (also: make ps)
-	@kubectl -n $(NS) get pods -o wide
-ps: status
-
-PODS_OF = $(if $(filter postgres,$(R)),cnpg.io/cluster=postgres,app.kubernetes.io/instance=$(R))
-
-.PHONY: logs
-logs: ## Follow a release's logs: make logs R=<release> [TAIL=500]
-	@[ -n "$(R)" ] || { echo "Usage: make logs R=<release>"; exit 1; }
-	@kubectl -n $(NS) logs -f --tail=$(TAIL) -l $(PODS_OF) --all-containers --prefix
-
-.PHONY: events
-events: ## Recent cluster events (why a pod doesn't start)
-	@kubectl -n $(NS) get events --sort-by=.lastTimestamp | tail -n 40
-
-.PHONY: top
-top: ## CPU and memory per pod
-	@kubectl -n $(NS) top pods
-
-.PHONY: verify
-verify: ## Check the running homelab, group by group (pods, HTTPS, sign-in, data, telemetry, LLM, backups)
-	@./scripts/verify.sh
-
-##@ Users (sign-in accounts, managed only from this terminal)
-
-.PHONY: users user-add user-password user-disable user-enable user-unlock user-admin user-unadmin user-grant user-revoke user-remove sessions-revoke
-users: ## List sign-in accounts
-	@./scripts/users.sh list
-user-add: ## Create an account: make user-add ACCOUNT=<name> (asks email, name, password)
-	@./scripts/users.sh add "$(ACCOUNT)"
-user-password: ## Set a new password: make user-password ACCOUNT=<name>
-	@./scripts/users.sh password "$(ACCOUNT)"
-user-disable: ## Disable an account and end its Keycloak sessions: make user-disable ACCOUNT=<name>
-	@./scripts/users.sh disable "$(ACCOUNT)"
-user-enable: ## Enable a disabled account: make user-enable ACCOUNT=<name>
-	@./scripts/users.sh enable "$(ACCOUNT)"
-user-unlock: ## Clear a lock after too many wrong passwords: make user-unlock ACCOUNT=<name>
-	@./scripts/users.sh unlock "$(ACCOUNT)"
-user-admin: ## Give an account the 'admin' role: make user-admin ACCOUNT=<name>
-	@./scripts/users.sh admin "$(ACCOUNT)"
-user-unadmin: ## Take the 'admin' role away: make user-unadmin ACCOUNT=<name>
-	@./scripts/users.sh unadmin "$(ACCOUNT)"
-user-grant: ## Let an account open a page: make user-grant ACCOUNT=<name> PAGE=<page id>
-	@./scripts/users.sh grant "$(ACCOUNT)" "$(PAGE)"
-user-revoke: ## Take a page away from an account: make user-revoke ACCOUNT=<name> PAGE=<page id>
-	@./scripts/users.sh revoke "$(ACCOUNT)" "$(PAGE)"
-user-remove: ## Delete an account (asks to confirm, optionally its Tasker data and notifications): make user-remove ACCOUNT=<name>
-	@./scripts/users.sh remove "$(ACCOUNT)"
-sessions-revoke: ## Sign every account out now (new cookie key + end Keycloak sessions)
-	@./scripts/secrets.sh rotate oauth2-proxy cookie-secret
-	@./scripts/users.sh logout-all
-
-##@ Shells
-
-.PHONY: sh
-sh: ## Shell into a release's pod: make sh R=<release>
-	@[ -n "$(R)" ] || { echo "Usage: make sh R=<release>"; exit 1; }
-	@kubectl -n $(NS) exec -it "$$(kubectl -n $(NS) get pod -l $(PODS_OF) --field-selector=status.phase=Running -o name | head -n1)" -- sh -c 'command -v bash >/dev/null && exec bash || exec sh'
-
-.PHONY: psql
-psql: ## psql into PostgreSQL (database homelab, as postgres)
-	@kubectl -n $(NS) exec -it "$(PRIMARY)" -c postgres -- psql -d homelab
-
-.PHONY: mongosh
-mongosh: ## mongosh into MongoDB as root
-	@kubectl -n $(NS) exec -it mongodb-0 -- sh -c 'mongosh -u "$$MONGO_INITDB_ROOT_USERNAME" -p "$$MONGO_INITDB_ROOT_PASSWORD" --authenticationDatabase admin'
-
-##@ Database migrations (repository/db-migrate/migrations)
-
-MIGRATIONS_DIR := repository/db-migrate/migrations
-NAME ?=
-PRIMARY = $$(kubectl -n $(NS) get pod -l cnpg.io/cluster=postgres,cnpg.io/instanceRole=primary -o name | head -n1)
-
-.PHONY: migrate migrate-status migrate-rollback migration-new
-migrate: ## Apply the migrations not applied yet, then reload PostgREST's schema
-	@helmfile -l name=db-migrate sync
-	@kubectl -n $(NS) exec "$(PRIMARY)" -c postgres -- psql -d homelab -qc "NOTIFY pgrst, 'reload schema'" && echo "PostgREST schema reloaded"
-migrate-status: ## List applied and pending migrations
-	@./scripts/dbmate.sh status
-migrate-rollback: ## Undo the latest migration (runs its 'migrate:down', asks to confirm)
-	@read -r -p "Undo the latest migration? Its data changes are lost. Type 'rollback' to confirm: " a; \
-	  [ "$$a" = "rollback" ] || { echo "Aborted."; exit 1; }
-	@./scripts/dbmate.sh rollback
-	@kubectl -n $(NS) exec "$(PRIMARY)" -c postgres -- psql -d homelab -qc "NOTIFY pgrst, 'reload schema'" && echo "PostgREST schema reloaded"
-migration-new: ## Create the next numbered migration file: make migration-new NAME=add_workflow_tags
-	@[[ "$(NAME)" =~ ^[a-z0-9_]+$$ ]] || { echo "Usage: make migration-new NAME=<lowercase_with_underscores>"; exit 1; }
-	@last=$$(ls $(MIGRATIONS_DIR) | sed -n 's/^\([0-9][0-9][0-9]\)_.*/\1/p' | sort | tail -n 1); \
-	next=$$(printf '%03d' $$((10#$${last:-0} + 1))); \
-	file=$(MIGRATIONS_DIR)/$${next}_$(NAME).sql; \
-	printf -- '-- migrate:up\n\n\n-- migrate:down\n\n' > "$$file"; \
-	echo "→ $$file  (write the up and down SQL, then: make migrate)"
-
-##@ Kafka
-
-KAFKA := kubectl -n $(NS) exec -it kafka-0 -- /opt/kafka/bin
-TOPIC ?=
-PARTITIONS ?= 3
-
-.PHONY: topics topic-create topic-describe consume groups
-topics: ## List topics
-	@$(KAFKA)/kafka-topics.sh --bootstrap-server localhost:9092 --list
-topic-create: ## Create a topic: make topic-create TOPIC=demo [PARTITIONS=3]
-	@[ -n "$(TOPIC)" ] || { echo "Usage: make topic-create TOPIC=<name>"; exit 1; }
-	@$(KAFKA)/kafka-topics.sh --bootstrap-server localhost:9092 --create --if-not-exists --topic $(TOPIC) --partitions $(PARTITIONS) --replication-factor 1
-topic-describe: ## Describe a topic: make topic-describe TOPIC=demo
-	@[ -n "$(TOPIC)" ] || { echo "Usage: make topic-describe TOPIC=<name>"; exit 1; }
-	@$(KAFKA)/kafka-topics.sh --bootstrap-server localhost:9092 --describe --topic $(TOPIC)
-consume: ## Read a topic from the beginning: make consume TOPIC=demo
-	@[ -n "$(TOPIC)" ] || { echo "Usage: make consume TOPIC=<name>"; exit 1; }
-	@$(KAFKA)/kafka-console-consumer.sh --bootstrap-server localhost:9092 --topic $(TOPIC) --from-beginning
-groups: ## Consumer groups with lag
-	@$(KAFKA)/kafka-consumer-groups.sh --bootstrap-server localhost:9092 --describe --all-groups
-
-##@ Observability
-
-INSIDE := kubectl -n $(NS) exec deploy/caddy -c caddy -- wget -q -T 10 -O -
-
-.PHONY: targets
-targets: ## Prometheus scrape targets and their state
-	@$(INSIDE) http://prometheus:9090/api/v1/targets | \
-	  jq -r '.data.activeTargets[] | "  \(.health | (. + "      ")[:7]) \(.labels.job | (. + "                ")[:16]) \(.scrapeUrl)"'
-
-##@ LLM (llama-swap)
-
-M ?= qwen3-8b
-MODELS ?=
-Q ?= What is Apache Kafka? Answer in two sentences.
-LLM_TEST = LLM_GATEWAY_API_KEY="$$(kubectl -n $(NS) get secret llm-gateway -o jsonpath='{.data.api-key}' | base64 -d)" \
-  python3 llm/llm/test.py
-DOMAIN = $$(awk '$$1 == "domain:" { print $$2 }' environments/local.yaml)
-
-.PHONY: llm-status llm-running llm-ask llm-models llm-download llm-down llm-up
-llm-status: ## Is the LLM up, and which models does it serve
-	@$(INSIDE) http://llm:8080/v1/models | jq -r '"  models:", (.data[] | "    - \(.id)")'
-llm-running: ## Which models are loaded right now (UP) and which aren't (DOWN)
-	@$(LLM_TEST) running "https://$(DOMAIN):8090"
-llm-ask: ## Ask a question: make llm-ask [M=<model>] [Q="..."]
-	@$(LLM_TEST) ask "https://$(DOMAIN):8090" "$(M)" "$(Q)"
-llm-models: ## The models llm/llm/config.yml defines
-	@./scripts/download_models.sh --list
-llm-download: ## Download models before their first use: make llm-download MODELS="qwen3-14b qwen3.5-2b" (or MODELS=--all)
-	@[ -n "$(MODELS)" ] || { echo 'Usage: make llm-download MODELS="<model> …" (or MODELS=--all; names: make llm-models)'; exit 1; }
-	@./scripts/download_models.sh $(MODELS)
-llm-down: ## Stop the LLM (frees its memory) until make llm-up
-	@kubectl -n $(NS) scale deploy/llm --replicas=0
-llm-up: ## Start the LLM again
-	@kubectl -n $(NS) scale deploy/llm --replicas=1
-
-##@ Backups (/var/backups/homelab, every night)
-
-FILE ?=
-
-.PHONY: backup backups restore-postgres restore-mongo
-backup: ## Back up PostgreSQL and MongoDB now
-	@./scripts/backups.sh now
-backups: ## List the backups
-	@./scripts/backups.sh list
-restore-postgres: ## Restore a database (REPLACES it): make restore-postgres FILE=/var/backups/homelab/postgres/<file>.dump
-	@./scripts/backups.sh restore-postgres "$(FILE)"
-restore-mongo: ## Restore MongoDB (REPLACES it): make restore-mongo FILE=/var/backups/homelab/mongodb/<file>.archive
-	@./scripts/backups.sh restore-mongo "$(FILE)"
-
-##@ Danger zone
-
-.PHONY: destroy
-destroy: ## Uninstall every release (volumes and Secrets are kept; asks to confirm)
-	@read -r -p "Uninstall every homelab release? Volumes and Secrets are kept. Type 'destroy' to confirm: " a; \
-	  [ "$$a" = "destroy" ] || { echo "Aborted."; exit 1; }
-	@helmfile destroy
+.PHONY: check
+check: lint validate ## Run every check CI runs

@@ -1,0 +1,35 @@
+apiVersion: external-secrets.io/v1
+kind: ClusterSecretStore
+metadata:
+  name: openbao
+spec:
+  provider:
+    vault:
+      server: https://bao.{{ .Values.global.site.tailnet }}
+      path: {{ .Values.openbao.path }}
+      version: v2
+      auth:
+        jwt:
+          path: jwt-{{ .Values.global.cluster }}
+          role: {{ .Values.openbao.role }}
+          kubernetesServiceAccountToken:
+            serviceAccountRef:
+              name: external-secrets
+              namespace: external-secrets
+              audiences:
+                - {{ .Values.openbao.audience }}
+            expirationSeconds: 600
+---
+apiVersion: generators.external-secrets.io/v1alpha1
+kind: ClusterGenerator
+metadata:
+  name: password
+spec:
+  kind: Password
+  generator:
+    passwordSpec:
+      length: {{ .Values.password.length }}
+      digits: {{ .Values.password.digits }}
+      symbols: 0
+      noUpper: false
+      allowRepeat: true

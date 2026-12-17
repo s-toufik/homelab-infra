@@ -1,0 +1,18 @@
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 64Mi
+serviceMonitor:
+  selfMonitor:
+    enabled: true
+config:
+  modules:
+    http_2xx:
+      prober: http
+      timeout: 10s
+      http:
+        valid_status_codes: [200, 301, 302, 303, 401, 403]
+        follow_redirects: false
+        preferred_ip_protocol: ip4

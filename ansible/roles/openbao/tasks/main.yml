@@ -1,0 +1,26 @@
+- name: Initialise OpenBao once
+  ansible.builtin.include_tasks: init.yml
+
+- name: Configure OpenBao
+  module_defaults:
+    community.hashi_vault.vault_read:
+      url: "{{ openbao_url }}"
+      token: "{{ openbao_root_token | default(omit) }}"
+    community.hashi_vault.vault_write:
+      url: "{{ openbao_url }}"
+      token: "{{ openbao_root_token | default(omit) }}"
+  block:
+    - name: Enable the engines and the audit log
+      ansible.builtin.include_tasks: engines.yml
+
+    - name: Let each cluster read its own secrets
+      ansible.builtin.include_tasks: cluster.yml
+      loop: "{{ openbao_clusters }}"
+      loop_control:
+        loop_var: openbao_cluster
+
+    - name: Store the backup credentials of each consumer
+      ansible.builtin.include_tasks: garage.yml
+
+    - name: Sign administrators in with Keycloak
+      ansible.builtin.include_tasks: oidc.yml

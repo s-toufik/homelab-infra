@@ -1,0 +1,107 @@
+apiVersion: v1
+kind: ServiceAccount
+metadata:
+  name: openbao-backup
+  namespace: {{ .Release.Namespace }}
+automountServiceAccountToken: false
+---
+{{ include "lib.external" (dict "name" "openbao-backup-s3" "namespace" .Release.Namespace "key" .Values.garage.secretKey "template" (dict "data" (dict "RCLONE_CONFIG_GARAGE_ACCESS_KEY_ID" "{{ .accessKeyId }}" "RCLONE_CONFIG_GARAGE_SECRET_ACCESS_KEY" "{{ .secretAccessKey }}"))) }}
+---
+apiVersion: batch/v1
+kind: CronJob
+metadata:
+  name: openbao-snapshot
+  namespace: {{ .Release.Namespace }}
+spec:
+  schedule: {{ .Values.schedule | quote }}
+  concurrencyPolicy: Forbid
+  successfulJobsHistoryLimit: 3
+  failedJobsHistoryLimit: 3
+  jobTemplate:
+    spec:
+      backoffLimit: 2
+      template:
+        spec:
+          serviceAccountName: openbao-backup
+          restartPolicy: Never
+          securityContext:
+            runAsNonRoot: true
+            runAsUser: 65532
+            runAsGroup: 65532
+            fsGroup: 65532
+            seccompProfile:
+              type: RuntimeDefault
+          initContainers:
+            - name: snapshot
+              image: {{ .Values.global.images.openbao }}
+              command:
+                - /bin/sh
+                - -ec
+                - |
+                  export BAO_TOKEN="$(bao write -field=token auth/{{ .Values.openbao.authPath }}/login role={{ .Values.openbao.role }} jwt="$(cat /var/run/secrets/openbao/token)")"
+                  bao operator raft snapshot save "/backup/openbao-$(date -u +%Y%m%dT%H%M%SZ).snap"
+              env:
+                - name: BAO_ADDR
+                  value: {{ .Values.openbao.address }}
+                - name: HOME
+                  value: /tmp
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+                - name: tmp
+                  mountPath: /tmp
+                - name: token
+                  mountPath: /var/run/secrets/openbao
+                  readOnly: true
+          containers:
+            - name: upload
+              image: {{ .Values.global.images.rclone }}
+              command:
+                - /bin/sh
+                - -ec
+                - |
+                  rclone copy /backup garage:{{ .Values.garage.bucket }}
+                  rclone delete --min-age {{ .Values.retention }} garage:{{ .Values.garage.bucket }}
+              envFrom:
+                - secretRef:
+                    name: openbao-backup-s3
+              env:
+                - name: RCLONE_CONFIG_GARAGE_TYPE
+                  value: s3
+                - name: RCLONE_CONFIG_GARAGE_PROVIDER
+                  value: Other
+                - name: RCLONE_CONFIG_GARAGE_ENDPOINT
+                  value: {{ .Values.garage.endpoint }}
+                - name: RCLONE_CONFIG_GARAGE_REGION
+                  value: garage
+                - name: RCLONE_CONFIG_GARAGE_FORCE_PATH_STYLE
+                  value: "true"
+                - name: HOME
+                  value: /tmp
+              securityContext:
+                allowPrivilegeEscalation: false
+                readOnlyRootFilesystem: true
+                capabilities:
+                  drop: [ALL]
+              volumeMounts:
+                - name: backup
+                  mountPath: /backup
+                - name: tmp
+                  mountPath: /tmp
+          volumes:
+            - name: backup
+              emptyDir: {}
+            - name: tmp
+              emptyDir: {}
+            - name: token
+              projected:
+                sources:
+                  - serviceAccountToken:
+                      audience: {{ .Values.openbao.audience }}
+                      expirationSeconds: 600
+                      path: token

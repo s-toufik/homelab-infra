@@ -1,0 +1,21 @@
+[Unit]
+Description=Garage object storage
+After=network-online.target tailscaled.service
+Wants=network-online.target
+
+[Service]
+User=garage
+Group=garage
+Environment=RUST_LOG=garage=info
+ExecStart={{ garage_binary }} -c {{ garage_config }} server
+Restart=always
+RestartSec=5
+NoNewPrivileges=true
+ProtectSystem=strict
+ProtectHome=true
+PrivateTmp=true
+ReadWritePaths=/var/lib/garage
+LimitNOFILE=65536
+
+[Install]
+WantedBy=multi-user.target

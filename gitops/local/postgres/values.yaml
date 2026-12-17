@@ -1,0 +1,26 @@
+instances: 1
+storage: 20Gi
+resources:
+  requests:
+    cpu: 100m
+    memory: 512Mi
+  limits:
+    memory: 1536Mi
+parameters:
+  max_connections: "200"
+  shared_buffers: 256MB
+backup:
+  schedule: "0 0 3 * * *"
+  retention: 30d
+  endpoint: http://10.250.0.1:3900
+  bucket: postgres
+  secretKey: workloads/garage/cnpg
+databases:
+  - name: keycloak
+    namespace: identity
+  - name: mcp
+    namespace: llm
+    connectTo: kitchen_atelier
+    inRoles:
+      - pg_read_all_data
+      - pg_monitor

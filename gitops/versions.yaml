@@ -1,0 +1,56 @@
+charts:
+  argo-cd:
+    repo: https://argoproj.github.io/argo-helm
+    version: 10.20.12
+  prometheus-operator-crds:
+    repo: https://prometheus-community.github.io/helm-charts
+    version: 33.0.2
+  tailscale-operator:
+    repo: https://pkgs.tailscale.com/helmcharts
+    version: 1.106.6
+  external-secrets:
+    repo: https://charts.external-secrets.io
+    version: 2.15.0
+  openbao:
+    repo: https://openbao.github.io/openbao-helm
+    version: 0.30.8
+  reloader:
+    repo: https://stakater.github.io/stakater-charts
+    version: 2.2.21
+  cert-manager:
+    repo: https://charts.jetstack.io
+    version: v1.21.3
+  kube-prometheus-stack:
+    repo: https://prometheus-community.github.io/helm-charts
+    version: 96.5.0
+  loki:
+    repo: https://grafana-community.github.io/helm-charts
+    version: 22.2.0
+  tempo:
+    repo: https://grafana-community.github.io/helm-charts
+    version: 3.2.2
+  k8s-monitoring:
+    repo: https://grafana.github.io/helm-charts
+    version: 4.6.4
+  prometheus-blackbox-exporter:
+    repo: https://prometheus-community.github.io/helm-charts
+    version: 12.1.1
+  cloudnative-pg:
+    repo: https://cloudnative-pg.github.io/charts
+    version: 0.30.0
+  plugin-barman-cloud:
+    repo: https://cloudnative-pg.github.io/charts
+    version: 0.9.0
+  strimzi-kafka-operator:
+    repo: https://strimzi.io/charts/
+    version: 1.4.0
+releases: {}
+images:
+  openbao: quay.io/openbao/openbao:2.7.3
+  rclone: docker.io/rclone/rclone:1.76.1
+  postgres: ghcr.io/cloudnative-pg/postgresql:18.7-standard-trixie
+  keycloak: quay.io/keycloak/keycloak:26.8.3
+  keycloak-config-cli: docker.io/adorsys/keycloak-config-cli:6.6.0-26.8.1
+  llama-swap: ghcr.io/mostlygeek/llama-swap:v283-cpu-b13360-non-root
+  grafana-mcp: docker.io/grafana/mcp-grafana:2.8.0
+  postgres-mcp: docker.io/crystaldba/postgres-mcp:0.3.0

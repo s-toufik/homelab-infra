@@ -1,0 +1,10 @@
+garage_arch_map:
+  x86_64: x86_64-unknown-linux-musl
+  aarch64: aarch64-unknown-linux-musl
+garage_binary: /usr/local/bin/garage
+garage_config: /etc/garage.toml
+garage_s3_port: 3900
+garage_rpc_port: 3901
+garage_admin_port: 3903
+garage_admin_url: "http://{{ internal_ip }}:{{ garage_admin_port }}"
+garage_replication_factor: 2

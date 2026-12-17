@@ -1,0 +1,8 @@
+nameserver:
+  clusterIP: 10.43.53.53
+proxyGroups:
+  ingress:
+    type: ingress
+    tag: tag:k8s-ingress
+egress: []
+apiImpersonation: []

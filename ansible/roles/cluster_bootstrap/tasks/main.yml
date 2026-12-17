@@ -1,0 +1,39 @@
+- name: Write the site values for this run
+  ansible.builtin.copy:
+    dest: "{{ cluster_bootstrap_work }}/site-{{ cluster_role }}.yaml"
+    content: "{{ {'site': site | combine({'revision': cluster_bootstrap_revision})} | to_nice_yaml }}"
+    mode: "0600"
+  delegate_to: localhost
+
+- name: Render the seed components of this cluster
+  ansible.builtin.command:
+    argv: >-
+      {{ ['uv', 'run', '--project', cluster_bootstrap_repository_root, 'python',
+          cluster_bootstrap_repository_root ~ '/tools/render.py',
+          '--site', cluster_bootstrap_work ~ '/site-' ~ cluster_role ~ '.yaml',
+          '--output', cluster_bootstrap_work ~ '/render', '--cluster', cluster_role]
+         + (cluster_bootstrap_seeds[cluster_role] | map('regex_replace', '^(.*)$', '--only=\1-' ~ cluster_role) | list) }}
+  delegate_to: localhost
+  changed_when: false
+
+- name: Apply the namespaces
+  ansible.builtin.include_tasks: seed.yml
+  vars:
+    cluster_bootstrap_seed: namespaces
+
+- name: Give the Tailscale operator its credentials
+  ansible.builtin.include_tasks: operator.yml
+
+- name: Create the OpenBao seal key
+  ansible.builtin.include_tasks: seal.yml
+  when: cluster_role == 'hub'
+
+- name: Apply the other seed components
+  ansible.builtin.include_tasks: seed.yml
+  loop: "{{ cluster_bootstrap_seeds[cluster_role] | difference(['namespaces']) }}"
+  loop_control:
+    loop_var: cluster_bootstrap_seed
+
+- name: Point Argo CD at the homelab
+  ansible.builtin.include_tasks: root.yml
+  when: cluster_role == 'hub'

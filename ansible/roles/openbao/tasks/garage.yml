@@ -1,0 +1,32 @@
+- name: Read the garage settings
+  ansible.builtin.slurp:
+    src: /etc/garage.toml
+  register: openbao_garage_config
+  delegate_to: "{{ groups['hub'][0] }}"
+  no_log: true
+
+- name: Read the backup keys
+  ansible.builtin.uri:
+    url: "http://{{ internal_ip }}:3903/v2/GetKeyInfo?search={{ item.key }}&showSecretKey=true"
+    headers:
+      Authorization: >-
+        Bearer {{ openbao_garage_config.content | b64decode
+                  | regex_search('admin_token = "([^"]+)"', '\1') | first }}
+  loop: "{{ openbao_garage_secrets }}"
+  loop_control:
+    label: "{{ item.key }}"
+  register: openbao_garage_keys
+  delegate_to: "{{ groups['hub'][0] }}"
+  no_log: true
+
+- name: Store the backup keys
+  community.hashi_vault.vault_write:
+    path: "kv/data/{{ item.item.path }}"
+    data:
+      data:
+        accessKeyId: "{{ item.json.accessKeyId }}"
+        secretAccessKey: "{{ item.json.secretAccessKey }}"
+  loop: "{{ openbao_garage_keys.results }}"
+  loop_control:
+    label: "{{ item.item.path }}"
+  no_log: true

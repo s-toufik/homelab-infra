@@ -1,0 +1,18 @@
+all:
+  vars:
+    ansible_user: root
+    site:
+      tailnet: example.ts.net
+      repository: https://github.com/<owner>/homelab-infra.git
+      registry: ghcr.io/<owner>
+  children:
+    hub:
+      hosts:
+        hub-1:
+          power_profile: minipc
+          garage_capacity: 60G
+    workloads:
+      hosts:
+        workloads-1:
+          power_profile: laptop
+          garage_capacity: 200G

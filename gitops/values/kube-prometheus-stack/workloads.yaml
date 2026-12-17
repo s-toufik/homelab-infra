@@ -1,0 +1,30 @@
+defaultRules:
+  create: false
+alertmanager:
+  enabled: false
+grafana:
+  enabled: false
+prometheus:
+  agentMode: true
+  prometheusSpec:
+    externalLabels:
+      cluster: workloads
+    scrapeClasses:
+      - name: cluster
+        default: true
+        relabelings:
+          - targetLabel: cluster
+            replacement: workloads
+    additionalScrapeConfigs:
+      - job_name: garage
+        static_configs:
+          - targets:
+              - 10.250.0.1:3903
+            labels:
+              cluster: workloads
+    resources:
+      requests:
+        cpu: 100m
+        memory: 256Mi
+      limits:
+        memory: 768Mi

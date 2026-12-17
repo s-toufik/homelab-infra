@@ -1,0 +1,9 @@
+apiVersion: v2
+name: observability
+description: Telemetry intake, alerting, probes, dashboards and rules of the hub
+type: application
+version: 1.0.0
+dependencies:
+  - name: lib
+    version: 1.0.0
+    repository: file://../lib

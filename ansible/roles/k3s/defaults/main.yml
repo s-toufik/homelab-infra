@@ -1,0 +1,14 @@
+k3s_arch_suffix:
+  x86_64: ""
+  aarch64: "-arm64"
+k3s_checksum_arch:
+  x86_64: amd64
+  aarch64: arm64
+k3s_binary: /usr/local/bin/k3s
+k3s_disabled_components:
+  - traefik
+  - servicelb
+k3s_snapshot_schedule: "0 */6 * * *"
+k3s_snapshot_retention: 28
+k3s_psa_exempt_namespaces:
+  - kube-system

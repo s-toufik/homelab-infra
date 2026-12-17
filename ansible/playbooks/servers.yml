@@ -1,0 +1,9 @@
+- name: Configure the servers
+  hosts: all
+  roles:
+    - base
+    - firewall
+    - power
+    - tailscale
+    - garage
+    - k3s

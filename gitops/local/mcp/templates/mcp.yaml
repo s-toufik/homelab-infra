@@ -1,0 +1,80 @@
+{{- $servers := dict
+  "grafana-mcp" (dict "image" (index .Values.global.images "grafana-mcp") "args" (list "--transport" "streamable-http" "--address" "0.0.0.0:8000") "secret" "grafana-mcp")
+  "postgres-mcp" (dict "image" (index .Values.global.images "postgres-mcp") "args" (list "--transport" "sse" "--sse-host" "0.0.0.0" "--sse-port" "8000" "--access-mode" "restricted") "secret" "mcp-postgres") }}
+{{ include "lib.external" (dict "name" "grafana-mcp" "namespace" .Release.Namespace "key" .Values.grafana.secretKey "template" (dict "data" (dict "GRAFANA_URL" (printf "https://grafana.%s" .Values.global.site.tailnet) "GRAFANA_SERVICE_ACCOUNT_TOKEN" "{{ .token }}"))) }}
+{{- range $name, $server := $servers }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ $name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ $name }}
+      annotations:
+        reloader.stakater.com/auto: "true"
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 10001
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: server
+          image: {{ $server.image }}
+          args:
+            {{- toYaml $server.args | nindent 12 }}
+          envFrom:
+            - secretRef:
+                name: {{ $server.secret }}
+          {{- if eq $name "postgres-mcp" }}
+          env:
+            - name: DATABASE_URI
+              valueFrom:
+                secretKeyRef:
+                  name: mcp-postgres
+                  key: DATABASE_URL
+          {{- end }}
+          ports:
+            - name: http
+              containerPort: 8000
+          readinessProbe:
+            tcpSocket:
+              port: http
+          resources:
+            {{- toYaml $.Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop: [ALL]
+          volumeMounts:
+            - name: tmp
+              mountPath: /tmp
+      volumes:
+        - name: tmp
+          emptyDir: {}
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  selector:
+    app.kubernetes.io/name: {{ $name }}
+  ports:
+    - name: http
+      port: 8000
+      targetPort: http
+{{- end }}

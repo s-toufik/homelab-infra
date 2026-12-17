@@ -1,0 +1,87 @@
+- name: Create the k3s folders
+  ansible.builtin.file:
+    path: "{{ item }}"
+    state: directory
+    mode: "0700"
+  loop:
+    - /etc/rancher/k3s
+    - /var/lib/rancher/k3s/server/logs
+
+- name: Read the installed k3s version
+  ansible.builtin.command: "{{ k3s_binary }} --version"
+  register: k3s_installed
+  changed_when: false
+  failed_when: false
+
+- name: Download k3s {{ k3s_version }}
+  ansible.builtin.get_url:
+    url: "{{ k3s_release }}/k3s{{ k3s_arch_suffix[ansible_facts.architecture] }}"
+    checksum: "sha256:{{ k3s_release }}/sha256sum-{{ k3s_checksum_arch[ansible_facts.architecture] }}.txt"
+    dest: "{{ k3s_binary }}"
+    mode: "0755"
+    force: true
+  vars:
+    k3s_release: "https://github.com/k3s-io/k3s/releases/download/{{ k3s_version | urlencode }}"
+  when: k3s_version not in k3s_installed.stdout | default('')
+  notify: Restart k3s
+
+- name: Link the cluster tools
+  ansible.builtin.file:
+    src: "{{ k3s_binary }}"
+    dest: "/usr/local/bin/{{ item }}"
+    state: link
+  loop:
+    - kubectl
+    - crictl
+    - ctr
+
+- name: Read the etcd backup key
+  ansible.builtin.uri:
+    url: "{{ garage_admin_url }}/v2/GetKeyInfo?search=k3s-{{ cluster_role }}&showSecretKey=true"
+    headers:
+      Authorization: "Bearer {{ garage_secrets.admin_token }}"
+  register: k3s_backup_key
+  no_log: true
+
+- name: Write the k3s settings
+  ansible.builtin.template:
+    src: "{{ item.src }}"
+    dest: "/etc/rancher/k3s/{{ item.dest }}"
+    mode: "0600"
+  loop:
+    - src: config.yaml.j2
+      dest: config.yaml
+    - src: pod-security.yaml.j2
+      dest: pod-security.yaml
+    - src: audit-policy.yaml.j2
+      dest: audit-policy.yaml
+  loop_control:
+    label: "{{ item.dest }}"
+  no_log: "{{ item.dest == 'config.yaml' }}"
+  notify: Restart k3s
+
+- name: Install the k3s service
+  ansible.builtin.template:
+    src: k3s.service.j2
+    dest: /etc/systemd/system/k3s.service
+    mode: "0644"
+  notify: Restart k3s
+
+- name: Start k3s at boot
+  ansible.builtin.systemd_service:
+    name: k3s
+    enabled: true
+    state: started
+    daemon_reload: true
+
+- name: Apply the k3s changes now
+  ansible.builtin.meta: flush_handlers
+
+- name: Wait for the node to be ready
+  ansible.builtin.command: >-
+    {{ k3s_binary }} kubectl wait node --all --for=condition=Ready --timeout=10s
+  register: k3s_ready
+  until: k3s_ready.rc == 0
+  retries: 30
+  delay: 10
+  changed_when: false
