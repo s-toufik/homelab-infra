@@ -5,6 +5,7 @@ INVENTORY := ansible/inventory/hosts.yml
 TAILSCALE ?= /Applications/Tailscale.app/Contents/MacOS/Tailscale
 TAILNET = $(shell yq '.all.vars.site.tailnet' $(INVENTORY))
 OWNER = $(shell yq '.all.vars.site.registry' $(INVENTORY) | cut -d/ -f2)
+REGISTRY = ghcr.io/$(shell git remote get-url origin | sed -E 's|^.*github\.com[:/]([^/]+)/.*$$|\1|' | tr '[:upper:]' '[:lower:]')
 BAO = BAO_ADDR=https://bao.$(TAILNET) bao
 PLAYBOOK = cd ansible && uv run ansible-playbook
 LIMIT ?=
@@ -112,8 +113,8 @@ kafka-consume: ## Print the messages of TOPIC=<topic>, read as the app APP=<app>
 			--topic "$$2" --from-beginning --timeout-ms 10000' sh "$(APP)" "$(TOPIC)"
 
 .PHONY: render
-render: ## Render every component of both clusters into .cache/render
-	uv run python tools/render.py
+render: ## Render every component of both clusters into .cache/render, with the released charts from this repository's registry
+	uv run python tools/render.py --registry $(REGISTRY)
 
 .PHONY: lint
 lint: ## Lint the YAML, the playbooks, the charts and the tools

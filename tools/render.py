@@ -84,9 +84,10 @@ class Helm:
 
 
 class Renderer:
-    def __init__(self, helm: Helm, site: Path) -> None:
+    def __init__(self, helm: Helm, site: Path, registry: str | None) -> None:
         self._helm = helm
         self._site = site
+        self._registry = registry
 
     def applications(self) -> list[Application]:
         rendered = self._helm.run(
@@ -97,6 +98,7 @@ class Renderer:
             str(GITOPS / "versions.yaml"),
             "-f",
             str(self._site),
+            *(("--set", f"site.registry={self._registry}") if self._registry else ()),
         )
         return [
             Application.from_manifest(document)
@@ -141,12 +143,13 @@ class Renderer:
 def main() -> None:
     parser = argparse.ArgumentParser(prog="render")
     parser.add_argument("--site", type=Path, default=GITOPS / "site.example.yaml")
+    parser.add_argument("--registry")
     parser.add_argument("--cluster", action="append", default=[])
     parser.add_argument("--only", action="append", default=[])
     parser.add_argument("--output", type=Path, default=CACHE / "render")
     arguments = parser.parse_args()
 
-    renderer = Renderer(Helm(), arguments.site)
+    renderer = Renderer(Helm(), arguments.site, arguments.registry)
     for application in renderer.applications():
         if arguments.cluster and application.cluster not in arguments.cluster:
             continue
