@@ -23,6 +23,18 @@
 {{- end -}}
 {{- end -}}
 
+{{- define "homelab.release" -}}
+{{- $path := printf "releases/%s.yaml" .chart -}}
+{{- $content := .root.Files.Get $path -}}
+{{- if $content -}}
+{{- $pin := $content | fromYaml -}}
+{{- if hasKey $pin "Error" -}}
+{{- fail (printf "%s: %s" $path (get $pin "Error")) -}}
+{{- end -}}
+{{- required (printf "%s: version is required" $path) $pin.version -}}
+{{- end -}}
+{{- end -}}
+
 {{- define "homelab.namespaces" -}}
 {{- $namespaces := dict -}}
 {{- range $name, $component := .root.Values.components -}}

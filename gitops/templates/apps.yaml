@@ -1,6 +1,6 @@
 {{- range $name, $app := .Values.apps }}
 {{- $chart := $app.chart | default $name }}
-{{- $version := index ($.Values.releases | default dict) $chart }}
+{{- $version := include "homelab.release" (dict "root" $ "chart" $chart) }}
 {{- if $version }}
 ---
 apiVersion: argoproj.io/v1alpha1

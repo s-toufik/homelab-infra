@@ -130,9 +130,6 @@ lint: ## Lint the YAML, the playbooks, the charts and the tools
 .PHONY: validate
 validate: render ## Validate the rendered manifests and the tailnet policy
 	$(KUBECONFORM) .cache/render
-	helm template homelab gitops -f gitops/versions.yaml -f gitops/site.example.yaml \
-		-f <(yq '{"releases": ([.apps | to_entries[] | {(.value.chart // .key): "0.0.0"}] | .[] as $$i ireduce ({}; . * $$i))}' gitops/values.yaml) \
-		| $(KUBECONFORM)
 	uv run python tools/policy.py tailscale/policy.hujson
 
 .PHONY: check

@@ -1,5 +1,6 @@
 import argparse
 import os
+import shutil
 import subprocess
 import tempfile
 from dataclasses import dataclass
@@ -12,6 +13,7 @@ ROOT = Path(__file__).resolve().parent.parent
 GITOPS = ROOT / "gitops"
 CACHE = ROOT / ".cache"
 KUBE_VERSION = "1.37.3"
+STAND_IN_VERSION = "0.0.0"
 API_VERSIONS = (
     "monitoring.coreos.com/v1",
     "external-secrets.io/v1",
@@ -90,21 +92,37 @@ class Renderer:
         self._registry = registry
 
     def applications(self) -> list[Application]:
-        rendered = self._helm.run(
+        return [
+            Application.from_manifest(document)
+            for document in yaml.safe_load_all(self._root(GITOPS))
+            if document and document.get("kind") == "Application"
+        ]
+
+    def every_application(self) -> str:
+        values = yaml.safe_load((GITOPS / "values.yaml").read_text())
+        charts = {app.get("chart", name) for name, app in values["apps"].items()}
+        with tempfile.TemporaryDirectory() as directory:
+            chart = Path(directory) / "gitops"
+            shutil.copytree(GITOPS, chart)
+            pins = chart / "releases"
+            pins.mkdir(exist_ok=True)
+            for name in charts:
+                (pins / f"{name}.yaml").write_text(
+                    yaml.safe_dump({"version": STAND_IN_VERSION})
+                )
+            return self._root(chart)
+
+    def _root(self, chart: Path) -> str:
+        return self._helm.run(
             "template",
             "homelab",
-            str(GITOPS),
+            str(chart),
             "-f",
             str(GITOPS / "versions.yaml"),
             "-f",
             str(self._site),
             *(("--set", f"site.registry={self._registry}") if self._registry else ()),
         )
-        return [
-            Application.from_manifest(document)
-            for document in yaml.safe_load_all(rendered)
-            if document and document.get("kind") == "Application"
-        ]
 
     def manifests(self, application: Application) -> str:
         with tempfile.NamedTemporaryFile("w", suffix=".yaml") as values:
@@ -158,6 +176,11 @@ def main() -> None:
         target = arguments.output / application.cluster / f"{application.name}.yaml"
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(renderer.manifests(application))
+        print(target.relative_to(ROOT) if target.is_relative_to(ROOT) else target)
+    if not arguments.cluster and not arguments.only:
+        target = arguments.output / "root" / "applications.yaml"
+        target.parent.mkdir(parents=True, exist_ok=True)
+        target.write_text(renderer.every_application())
         print(target.relative_to(ROOT) if target.is_relative_to(ROOT) else target)
 
 
