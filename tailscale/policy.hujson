@@ -12,7 +12,10 @@
 
 	"autoApprovers": {
 		"services": {
-			"svc:*": ["tag:k8s-ingress", "tag:hub-telemetry", "tag:hub-api", "tag:workloads-api"],
+			"tag:k8s-ingress":   ["tag:k8s-ingress"],
+			"tag:hub-telemetry": ["tag:hub-telemetry"],
+			"tag:hub-api":       ["tag:hub-api"],
+			"tag:workloads-api": ["tag:workloads-api"],
 		},
 	},
 
