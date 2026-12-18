@@ -1,5 +1,0 @@
-- name: Configure the servers
-  ansible.builtin.import_playbook: servers.yml
-
-- name: Seed the clusters
-  ansible.builtin.import_playbook: bootstrap.yml

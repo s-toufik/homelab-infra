@@ -65,7 +65,7 @@ login: ## Sign in to OpenBao with Keycloak
 	$(BAO) login -method=oidc
 
 .PHONY: secret-set
-secret-set: ## Store KEYS="<key> ..." at SECRET=<cluster>/<path>, asking each value
+secret-set: ## Store KEYS="<key> ..." at SECRET=<path>, asking each value
 	@test -n "$(SECRET)" -a -n "$(KEYS)" || { echo 'SECRET=<path> KEYS="<key> ..." are required'; exit 1; }
 	@pairs=(); for key in $(KEYS); do read -rsp "$$key: " value; echo; pairs+=("$$key=$$value"); done; \
 	if $(BAO) kv get -mount=kv $(SECRET) >/dev/null 2>&1; then $(BAO) kv patch -mount=kv $(SECRET) "$${pairs[@]}"; \
