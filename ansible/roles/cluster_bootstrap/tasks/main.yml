@@ -1,3 +1,11 @@
+- name: Create the working folder of this run
+  ansible.builtin.file:
+    path: "{{ cluster_bootstrap_work }}"
+    state: directory
+    mode: "0700"
+  delegate_to: localhost
+  run_once: true
+
 - name: Write the site values for this run
   ansible.builtin.copy:
     dest: "{{ cluster_bootstrap_work }}/site-{{ cluster_role }}.yaml"

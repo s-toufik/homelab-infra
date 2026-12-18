@@ -3,6 +3,9 @@
     cluster_bootstrap_documents: >-
       {{ lookup('ansible.builtin.file', cluster_bootstrap_work ~ '/render/' ~ cluster_role ~ '/'
          ~ cluster_bootstrap_seed ~ '-' ~ cluster_role ~ '.yaml') | from_yaml_all | select | list }}
+    cluster_bootstrap_namespace: >-
+      {{ (lookup('ansible.builtin.file', cluster_bootstrap_repository_root ~ '/gitops/values.yaml')
+          | from_yaml).components[cluster_bootstrap_seed].namespace }}
 
 - name: Apply the definitions of {{ cluster_bootstrap_seed }}
   kubernetes.core.k8s:
@@ -34,7 +37,7 @@
       field_manager: "{{ cluster_bootstrap_field_manager }}"
       force_conflicts: true
     definition: "{{ item }}"
-    namespace: "{{ item.metadata.namespace | default(omit) }}"
+    namespace: "{{ item.metadata.namespace | default(cluster_bootstrap_namespace) }}"
   loop: >-
     {{ cluster_bootstrap_documents
        | rejectattr('kind', 'equalto', 'CustomResourceDefinition')
