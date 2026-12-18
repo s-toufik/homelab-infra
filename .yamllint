@@ -12,4 +12,3 @@ rules:
     forbid-explicit-octal: true
 ignore: |
   ansible/collections/
-  gitops/values/*/site.yaml
