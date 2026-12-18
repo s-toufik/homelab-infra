@@ -1,330 +1,404 @@
 # homelab-infra
 
-A complete platform for one home server, on Kubernetes: HTTPS and one sign-in in front of every web tool, databases, Kafka, full observability (metrics, logs, traces), local LLMs and the homelab agent, all wired together, watched and backed up. Every piece is a Helm release; one command deploys the whole release train.
+Everything that builds and runs the homelab. Two Ubuntu servers join a Tailscale tailnet. Ansible configures them from a Mac, and they run one k3s cluster. Argo CD keeps that cluster in step with this repository's newest release tag.
 
-**Running it?** Every operation, step by step, with the raw command behind each `make` command: **[devops_guide.md](devops_guide.md)**. Quick answers (passwords, logs, stop and restart, dev images, scaling): **[Q&A.md](Q&A.md)**. The charts are in **[kube-charts](https://github.com/s-toufik/kube-charts)**.
+- [Using homelab-infra](#using-homelab-infra): what you get, what you need, how to build it and run it.
+- [Working on homelab-infra](#working-on-homelab-infra): how it is built, where things live, how to extend it.
+- [devops_guide.md](devops_guide.md): every job as numbered steps.
+- [Q&A.md](Q&A.md): short answers to common questions.
+
+## Using homelab-infra
+
+### What you get
 
 ```text
-                         ┌─────────────────────── homelab (k3s) ────────────────────────────┐
-                         │                                                                  │
-  Browser ── HTTPS ──────┼─► GATEWAY ──► homelab-ui · Grafana · Prometheus · Kafka UI · …   │
-  (Tailscale)            │   one sign-in   ──► MCP Inspector ────────────┐                  │
-                         │                                               ▼                  │
-  Tailnet devices ───────┼─► APPS     agent-supervisor :8000 ────► agent-toolbox :8001      │
-                         │           (LLM: NVIDIA's API or local)     (MCP tools)           │
-                         │                                                                  │
-  Your apps ─────────────┼─► REPOSITORY        PostgreSQL · MongoDB · PostgREST · backups   │
-                         ├─► MESSAGE BROKER    Kafka                                        │
-                         ├─► LLM               LLM server (OpenAI-compatible API)           │
-                         └─► OBSERVABILITY     Alloy ──► Prometheus · Loki · Tempo          │
-                         │                                     └──► Grafana                 │
-                         └──────────────────────────────────────────────────────────────────┘
+                              your tailnet
+ ┌──────────┐     ┌──────────────────────────────────────────────────────────────┐
+ │   Mac    │     │  https://homelab.<tailnet>    the apps, behind one name       │
+ │          │     │  https://argocd.<tailnet>     what is deployed, and its state  │
+ │ make     ├────►│  https://grafana.<tailnet>    metrics, logs, traces, alerts    │
+ │ kubectl  │     │  https://keycloak.<tailnet>   accounts and sign-in             │
+ │ bao      │     │  https://bao.<tailnet>        secrets (OpenBao)                │
+ └──────────┘     │  homelab-api.<tailnet>        Kubernetes API, for admins       │
+                  └──────────────────────────────────────────────────────────────┘
 ```
 
-## What's inside
+Nothing is published on the internet. Every address is a Tailscale Service with a Tailscale certificate. Plain HTTP on port 80 only redirects to HTTPS.
 
-Each group is a folder and a label of the release train ([`helmfile.yaml.gotmpl`](helmfile.yaml.gotmpl)); each release is the folder `<group>/<release>/`, with its `values.yaml.gotmpl` next to the config files it reads.
+One server is the **control plane**: it runs the cluster, delivery, secrets and observation. The other is the **worker**: it runs the data services and the apps.
 
-| Group | Release | What it gives you |
+```text
+┌──────────────── control plane ─────────────────┐   ┌──────────────────── worker ────────────────────┐
+│ k3s server, etcd, taint: control-plane         │   │ k3s agent                                       │
+│                                                │   │                                                 │
+│ Argo CD             OpenBao                    │   │ PostgreSQL (CloudNativePG)   Kafka (Strimzi)    │
+│ Prometheus          Alertmanager    Grafana    │   │ Keycloak                     External Secrets   │
+│ Loki                Tempo           blackbox   │   │ cert-manager                 Reloader           │
+│ Alloy receiver      Alloy singleton            │   │ LLM (llama-swap)             MCP servers        │
+│ Tailscale operator  ingress and API proxies    │   │ the apps: homelab-ui, tasker-service, agents …  │
+├────────────────────────────────────────────────┤   ├─────────────────────────────────────────────────┤
+│ every node: node-exporter, Alloy logs, Garage  │   │ every node: node-exporter, Alloy logs, Garage   │
+└────────────────────────────────────────────────┘   └─────────────────────────────────────────────────┘
+```
+
+| Address | What | Who |
 |---|---|---|
-| **platform** | CloudNativePG · Reloader | The PostgreSQL operator; restarts pods when a Secret they use changes |
-| **[repository/](repository)** | [PostgreSQL](repository/postgres/README.md) | Relational database for your projects, Tasker's data and the accounts, run by CloudNativePG |
-| | [PostgREST (issues)](repository/postgrest-issues/README.md) | REST API over the `issues` schema: anyone files a report, admins triage |
-| | [MongoDB](repository/mongodb/README.md) | Document database; the agent's conversations |
-| | [db-migrate](repository/db-migrate/README.md) | Applies the versioned SQL migrations of the homelab's schemas (`tasker`, `notification`, `issues`, `kitchen`; a job, no pod stays) |
-| | backups | Nightly dumps of PostgreSQL and MongoDB, outside the cluster, kept 14 days |
-| **[message-broker/](message-broker)** | [Kafka](message-broker/kafka/README.md) | Event streaming (KRaft, single node) |
-| | [Kafka UI](message-broker/kafka-ui/README.md) | Browse topics, messages and consumer groups |
-| **[observability/](observability)** | Prometheus · Loki · Tempo | Metrics, log and trace storage |
-| | Alloy | Receives your apps' OTLP (traces, metrics, logs); collects the server's, every container's and [Kafka's](message-broker/kafka/README.md#metrics) metrics and every pod's logs |
-| | [mongodb-exporter](observability/mongodb-exporter/README.md) | MongoDB metrics |
-| | Grafana | Dashboards, log search and traces, all linked |
-| **[gateway/](gateway)** | [Caddy](gateway/caddy/README.md) | HTTPS with a Tailscale certificate, one entry point for every web tool and API |
-| | [Keycloak](gateway/keycloak/README.md) | Accounts and the sign-in page: Argon2id password hashes, 90-day passwords, lockout; managed from the terminal only |
-| | oauth2-proxy | Answers Caddy's "is this browser signed in?" for every request |
-| | kube-api | `kubectl proxy` with cluster-admin rights, reachable from Caddy and Headlamp only: homelab-ui's Kubernetes page, for accounts with the `admin` role |
-| | Headlamp | The Kubernetes dashboard on `:4466`, admins only, through kube-api (no token of its own) |
-| **[llm/](llm)** | [LLM (llama-swap)](llm/llm/README.md) · llm-sd | Local models behind an OpenAI-compatible API, plus a playground; llm-sd tells Prometheus which models are loaded |
-| | [MCP Inspector](llm/mcp-inspector/README.md) | Lists and tries the toolbox's tools in the browser, behind the sign-in |
-| | grafana-mcp · mongodb-mcp · postgres-mcp | Grafana's, MongoDB's and PostgreSQL's MCP servers: agent-toolbox republishes their tools (`grafana_*`, `mongodb_*`, `postgres_*`), read-only unless `mcp.<server>.write` in `environments/default.yaml` says otherwise |
-| **[apps/](apps)** — yours, each from its own repository | homelab-ui | The front door: a control center, a **Status** page, every tool rebuilt as its own page (dashboards, metrics, logs, traces, Kafka, models, tools, account, Kubernetes), the agent beside every page, Tasker and Kitchen |
-| | the agents · agent-toolbox | One agent-runtime pod per agent, `agent-<name>` (supervisor, observation, analysis, coding, security, kitchen, travel), and their tools by scope (files, Python sandbox, Grafana, the databases' MCP servers); the supervisor answers what needs no data and hands the rest to the others. Reachable from the tailnet only; the toolbox is fenced off from the databases |
-| | tasker-service | Tasker's backend: the card catalog, workflows, their schedules and runs per account in the `tasker` schema; it runs them too (HTTP, Python in its sandbox container, agents) and asks for notifications over Kafka |
-| | notification-service | Delivers the notifications asked for over Kafka (Tasker's notification cards) on a channel, Slack or email today, and tracks each one's status in the `notification` schema; Slack's default and allowed channels are `notifications.slack` in `environments/default.yaml` |
-| | kitchen-atelier | Recipes, versioned, in a MongoDB `kitchen` database, and a French ingredient/macro catalog in a `kitchen` schema inside the shared `homelab` PostgreSQL database, kept fresh by a weekly CronJob against ANSES's CIQUAL table; served to homelab-ui's Kitchen page and read by the kitchen agent's own scoped tools |
+| `https://homelab.<tailnet>` | the portal: homelab-ui at `/`, each app's API under `/api/…` | every tailnet member, then a Keycloak account |
+| `https://argocd.<tailnet>` | Argo CD | Keycloak, group `homelab-admins` |
+| `https://grafana.<tailnet>` | Grafana | Keycloak: `homelab-admins` as Admin, everyone else as Viewer |
+| `https://keycloak.<tailnet>` | Keycloak, realm `homelab` | every tailnet member |
+| `https://bao.<tailnet>` | OpenBao UI and API | Keycloak, group `homelab-admins` |
+| `homelab-api.<tailnet>` | Kubernetes API | tailnet admins, as cluster admin |
 
-## How it ships
+### What you need
 
-```text
-app repository (homelab-ui, agent-runtime, agent-toolbox)        GitHub                     server
-  devops/docker/Dockerfile ─┐                                                               helmfile apply
-  devops/helm/values.yml   ─┴─ git tag v1.4.0 ─► image  toufik142/<app>:1.4.0  ─┐         (the whole train)
-                                                 chart  ghcr.io/s-toufik/       ├─► helmfile -l name=<app> apply
-                                                        charts/<app>:1.4.0     ─┘         (one release)
-kube-charts                   ─────────────────► app · pg-cluster charts ─────────► the services' releases
-homelab-infra  environments/versions.yaml        every release's version: the release train, in one file
-```
+- Two machines with Ubuntu Server 26.04, on any network that reaches the internet. One becomes the control plane, the other the worker.
+- A Tailscale tailnet with MagicDNS and HTTPS certificates turned on.
+- A GitHub repository for this project, and the GHCR registry of its owner. The app images and charts are published there.
+- On the Mac: the Tailscale app, `uv`, `kubectl`, `helm`, `yq`, `gh`, `bao` (OpenBao CLI), `kubeconform` and `openssl`.
 
-An app's values say how it runs (port, env, the Secrets it reads, probes, volumes); the server adds only what is its own: its Tailscale name and address, and who may connect to what.
+### Configure
 
-## How it connects
+| What | Where | Holds |
+|---|---|---|
+| Inventory | `ansible/inventory/hosts.yml`, from `hosts.example.yml`; git-ignored | `site.tailnet`, `site.repository`, `site.registry`; one host in `control_plane` and one or more in `workers`, each with `ansible_host`, `power_profile` (`minipc` or `laptop`) and `garage_capacity` |
+| Shared server settings | `ansible/inventory/group_vars/all.yml` | k3s and Garage versions, Garage ports and buckets |
+| Per group | `ansible/inventory/group_vars/control_plane.yml`, `workers.yml` | the nightly reboot window of each group |
+| Platform | `gitops/values.yaml` | the components, the apps registry, pod security per namespace |
+| Chart versions | `gitops/versions.yaml` | the third-party charts and images; Renovate keeps them current |
+| App versions | `gitops/releases/<chart>.yaml` | the deployed version of each app chart |
+| Tailnet policy | `tailscale/policy.hujson` | tags, grants, Tailscale SSH, auto-approved Services |
+| GitHub secrets | repository settings | `TS_POLICY_OAUTH_CLIENT_ID`, `TS_POLICY_OAUTH_SECRET`, `TS_TAILNET`, `RELEASE_APP_PRIVATE_KEY` |
+| GitHub variable | repository settings | `RELEASE_APP_CLIENT_ID` |
+| Operator credentials | environment of the first `make bootstrap` only | `TS_OAUTH_CLIENT_ID`, `TS_OAUTH_CLIENT_SECRET` |
+
+### Build it
+
+The full scenario, with every command, is [Build the homelab from zero](devops_guide.md#build-the-homelab-from-zero). In short:
 
 ```text
-SIGN-IN — every browser request
-
-  Browser ─ HTTPS ─► caddy ─ "signed in?" ─► oauth2-proxy ◄─ OIDC ─► keycloak ─► PostgreSQL (db keycloak)
-                       │                                                ▲
-                       │                          keycloak sync job ────┘  realm, password policy, clients (as code)
-                       │
-                       ├─ :443   /                 ─► homelab-ui
-                       │         /api/tasker/      ─► tasker-service ─► PostgreSQL (schema tasker) · Kafka · agents
-                       │         /api/notifications/ ─► notification-service ─► PostgreSQL (schema notification)
-                       │         /api/agent/       ─► agent-supervisor
-                       │         /api/agents/<n>/  ─► agent-<n>
-                       │         /api/prometheus/  ─► prometheus  (queries only)
-                       │         /api/loki/ tempo/ alloy/ kafka/ llm/ toolbox/ account/
-                       │                           ─► the tools' APIs, for homelab-ui's own pages
-                       │         /api/kitchen/      ─► kitchen-atelier ─► MongoDB · PostgreSQL (schema kitchen)
-                       │         /api/kube/        ─► kube-api ─► Kubernetes API  (admin only)
-                       │         /api/health/<svc> ─► each service's health endpoint  (Status page)
-                       ├─ :8443  ─► keycloak  (sign-in and account pages; /admin blocked)
-                       ├─ :3000  ─► grafana   (signs in with Keycloak itself, roles mapped)
-                       ├─ :6274  ─► mcp-inspector ─► agent-toolbox
-                       ├─ :4466  ─► headlamp ─► kube-api  (admin only)
-                       ├─ :8100  ─► agent-supervisor  (its API and /docs over HTTPS)
-                       └─ :9090 :8080 :12345 :8090 :3100 :3200
-                                 ─► prometheus · kafka-ui · alloy · llm · loki · tempo
-
-DATA
-
-  homelab-ui (Tasker) ─► /api/tasker ─► tasker-service ─► PostgreSQL   workflows, schedules, runs, per account
-                                              ├─► HTTP, its Python sandbox, the agents   what the cards do
-                                              └─► Kafka "notifications" ─► notification-service ─► Slack · SMTP
-  homelab-ui (Agent)  ─► /api/agents/<n> ─► agent-<n> ─┬─ MCP /mcp/<scope> ─► agent-toolbox ─► its working-directory volume
-                                                       ├─ OpenAI API ─► NVIDIA's API, or llm
-                                                       ├─ conversations ─► MongoDB
-                                                       └─ A2A tasks ─► PostgreSQL
-  homelab-ui (Kitchen) ─► /api/kitchen ─► kitchen-atelier ─┬─ recipes, versions ─► MongoDB (db kitchen)
-                                                           ├─ ingredients ─► PostgreSQL (schema kitchen in homelab)
-                                                           └─ weekly refresh ─► ANSES CIQUAL (the internet)
-  db-migrate job (dbmate) ─► PostgreSQL schema       CloudNativePG ─► roles, passwords, databases
-  backups (every night)   ─► /var/backups/homelab on the server: PostgreSQL and MongoDB dumps
-
-AGENT — tailnet devices, homelab-ui and the MCP Inspector
-
-  tailnet device ─► <tailscale-ip>:8000 ─► agent-supervisor ─ A2A ─► agent-<n>
-  tailnet device ─► <tailscale-ip>:8001 ─► agent-toolbox /mcp
-  ┌─ NetworkPolicy ──────────────────────────────────────────────────────────────┐
-  │  agent-toolbox  ◄── the agents · MCP Inspector · Caddy · tailnet devices     │
-  │                 ──► DNS · Alloy (OTLP) · the internet                        │
-  │  MCP Inspector  ◄── Caddy        ──► DNS · agent-toolbox · the internet      │
-  └──────────────────────────────────────────────────────────────────────────────┘
-  agent-toolbox runs the code the agent writes: it never reaches a database, Kafka, the LLM, the
-  home network or the server itself.
-
-TELEMETRY
-
-  Alloy ─┬─ OTLP from your apps, the agents, agent-toolbox ─┬─ traces ─► Tempo ─ span metrics ─► Prometheus
-         │                                                  ├─ metrics ► Prometheus
-         │                                                  └─ logs ───► Loki
-         ├─ the server's metrics (its /proc, /sys, network) ─► Prometheus
-         ├─ every container's metrics (the kubelet's cAdvisor) ─► Prometheus
-         ├─ Kafka's topics and consumer groups ─► Prometheus
-         └─ every pod's logs ─► Loki   (not pods annotated homelab.io/logs: otlp: theirs come over OTLP)
-  Prometheus scrapes every pod annotated prometheus.io/scrape (the charts' metrics:) · llm, per loaded model
-  Each source is collected once: by Alloy or by Prometheus, never both.
-  Grafana ─► Prometheus · Loki · Tempo   (log line ↔ trace ↔ metrics, linked by trace_id and exemplars)
+make deps ──► make servers ──► make bootstrap ──► make kubeconfig ──► make openbao ──► make user-add ──► make openbao ──► make secret-set
+ tools         both servers     Argo CD takes      kubectl context     OpenBao          your account     Keycloak         the secrets only
+               join k3s         over the cluster                       initialised                       sign-in          you can give
 ```
 
-**Signing in** — open any tool, Keycloak asks for your account once, and the session (cookie `__Host-homelab`, 8 hours) opens every other tool. Caddy removes any identity headers a browser sends and sets them itself from oauth2-proxy's answer. Inside the cluster, DNS answers the Tailscale name with Caddy, so pods that check sign-ins use the same address and certificate as browsers.
+### Run it
 
-**DNS for the pods** — CoreDNS answers the cluster's names itself and forwards the others to your router, read from `/etc/rancher/k3s/resolv.conf` (k3s's own file, `resolv-conf` in its config). Not the server's own list: with Ethernet and Wi-Fi both up it names the router twice, over the 3 nameservers Linux allows, and Kubernetes would warn about it every minute (`DNSConfigForming`).
-
-**Your data stays yours** — Tasker calls `/api/tasker/` and `/api/notifications/`; Caddy adds a secret only it knows, the signed-in account name and its groups; tasker-service and notification-service refuse requests without the secret and show each account only its own data, everything to `admin`.
-
-**Status at a glance** — homelab-ui's Status page asks `/api/health/<service>` for each web service and Prometheus (`cnpg_collector_up`, `mongodb_up`, `kafka_brokers`) for the rest; `make verify` checks every group from the terminal.
-
-## Access
-
-Every web tool is on `https://<HOMELAB_DOMAIN>:<port>` behind one sign-in (`HOMELAB_DOMAIN` is the server's Tailscale name, `<machine>.<tailnet>.ts.net`). Devices need Tailscale.
-
-| Open | URL |
+| Command | Does |
 |---|---|
-| homelab-ui (Status, Agent, Tasker) | `https://<HOMELAB_DOMAIN>/` · `/status` |
-| Your account (password, sessions) | `https://<HOMELAB_DOMAIN>:8443/realms/homelab/account` |
-| Grafana | `https://<HOMELAB_DOMAIN>:3000` · `/dashboards` · `/explore` |
-| Prometheus | `https://<HOMELAB_DOMAIN>:9090` · `/query` · `/targets` |
-| Kafka UI | `https://<HOMELAB_DOMAIN>:8080` |
-| Alloy pipelines | `https://<HOMELAB_DOMAIN>:12345` · `/graph` |
-| LLM playground and API | `https://<HOMELAB_DOMAIN>:8090/ui` · `/v1` (also with `Authorization: Bearer <key>`, Secret `llm-gateway`) |
-| Loki / Tempo APIs | `https://<HOMELAB_DOMAIN>:3100/ready` · `:3200/ready` |
-| MCP Inspector (agent-toolbox's tools) | `https://<HOMELAB_DOMAIN>:6274` |
-| Agent API docs (signed in) | `https://<HOMELAB_DOMAIN>:8100/docs` |
-| Headlamp, the Kubernetes dashboard (admins) | `https://<HOMELAB_DOMAIN>:4466` |
+| `make status` | the nodes and every Argo CD application |
+| `make deploy APP=<chart> VERSION=<X.Y.Z>` | opens the deployment pull request of an app; it merges itself when CI passes |
+| `make pin VERSION=<git ref>` | deploys homelab-infra at a branch or tag instead of the newest release |
+| `make unpin` | follows the newest release tag again |
+| `make servers [LIMIT=<host>]` | applies the server configuration again |
+| `make login` | signs you in to OpenBao with Keycloak |
+| `make secret-set SECRET=<path> KEYS="<key> …"` | stores secret values, asking each one without echo |
+| `make secret-rotate SECRET=<path> [KEY=<key>]` | gives a key a new random value |
+| `make user-add USER=<name> GROUP=<homelab-users\|homelab-admins>` | creates a Keycloak account with a temporary password |
+| `make user-disable USER=<name>` | disables an account |
+| `make kafka-consume TOPIC=<topic> APP=<app>` | prints a topic's messages, read with an app's credentials |
+| `make check` | every check CI runs |
 
-**Connect your apps**
+### Secrets you give
 
-| Service | From pods | From another machine |
+Every password, key and client secret inside the cluster is generated there. Only these come from you, with `make secret-set`:
+
+| Path | Keys | Used by |
 |---|---|---|
-| PostgreSQL | `postgres-rw:5432`, each app with its own user ([Q&A](Q&A.md#which-postgresql-user-should-my-app-use)) | through SSH to the server ([pgAdmin](Q&A.md#how-do-i-connect-pgadmin-4-to-postgresql)), or `make psql` on the server |
-| MongoDB | `mongodb://<user>:<password>@mongodb:27017/?authSource=admin` | same with `<HOMELAB_DOMAIN>:27017` ([Compass, mongosh](Q&A.md#how-do-i-connect-to-mongodb)) |
-| Kafka | `kafka:9092` | `<HOMELAB_DOMAIN>:9094` |
-| LLM (OpenAI-compatible) | `http://llm:8080/v1` | `https://<HOMELAB_DOMAIN>:8090/v1` + API key |
-| OTLP gRPC / HTTP (Alloy) | `alloy:4317` / `http://alloy:4318` | `<HOMELAB_DOMAIN>:4317` / `:4318` |
-| Agent API | `http://agent-<name>:8000` (the supervisor: `agent-supervisor`) | `http://<HOMELAB_DOMAIN>:8000` (the supervisor) |
-| Agent tools (MCP, streamable HTTP) | `http://agent-toolbox:8001/mcp` | `http://<HOMELAB_DOMAIN>:8001/mcp` |
+| `alerting` | `smtpHost`, `smtpUsername`, `smtpPassword`, `emailFrom`, `emailTo`, `slackWebhook`, `slackChannel`, `healthchecksUrl` | Alertmanager |
+| `apps/notification-service` | `SLACK_BOT_TOKEN`, `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_SENDER` | notification-service |
+| `apps/agent-runtime` | `NVIDIA_LLM_API_KEY` | every agent |
+| `mcp/grafana` | `token`: a Grafana service account token with the Viewer role | the Grafana MCP server |
 
-Add `OTEL_SERVICE_NAME` and `OTEL_EXPORTER_OTLP_ENDPOINT` to your service and its traces, metrics and logs appear in Grafana; pod logs are collected even without them.
+Until a path exists, the apps that read it stay `Degraded` in Argo CD.
 
-## Security
+## Working on homelab-infra
 
-- **HTTPS everywhere** for the web tools, with a real certificate from Tailscale.
-- **One sign-in**: accounts in Keycloak (PostgreSQL), passwords stored as Argon2id hashes with a per-password salt, at least 12 characters, not one of the last 5, expiring after 90 days; 5 wrong attempts lock the account.
-- **Terminal-only administration**: accounts are created and changed with `make user-*` on the server; Keycloak's admin console is blocked at the gateway; passwords travel on stdin, never on a command line.
-- **Secrets** are Kubernetes Secrets, encrypted on disk by k3s, generated or typed at a hidden prompt by `make secrets`; none is in git or on a command line. Rotating one restarts the pods that use it; PostgreSQL applies new role passwords by itself.
-- **agent-toolbox asks for a bearer token** on `/mcp`, signed with `agent-toolbox-jwt/key`. The agents, Caddy's `/api/toolbox` route and the MCP Inspector share one service token, which agent-toolbox's release stores after each sync (`make toolbox-token`). Its token endpoint asks for no password: whatever reaches agent-toolbox, the tailnet included, can get a token.
-- **Hardened pods**: RuntimeDefault seccomp, no privilege escalation, every Linux capability dropped (Caddy keeps one, to listen on 443), non-root users and read-only file systems wherever the image allows, no Kubernetes API token unless granted.
-- **Per-account data** enforced by PostgreSQL row-level security, not only by the UI.
-- **Tailnet only**: every published port listens on the server's Tailscale address (`make validate` and `make verify` check it); Kubernetes' own ports are kept off the home network.
-- **Agent fenced off**: agent-toolbox and the MCP Inspector, which run code, have NetworkPolicies: no database, Kafka, LLM, home network or server; the agents keep the internet for their LLM provider.
-- **Backups** every night, outside the cluster, root-only.
-- `make verify` checks all of the above on the running homelab.
-
-Outside the sign-in, because their clients are programs, not browsers, and reachable from the tailnet's devices only: MongoDB (its own password), Kafka and OTLP (no authentication), the supervisor (8000) and agent-toolbox (8001). Never forward these ports on your router.
-
-## Repository layout
+### How it fits together
 
 ```text
-homelab-infra/
-├── helmfile.yaml.gotmpl   the release train: every release, its chart, its order
-├── environments/
-│   ├── versions.yaml      every chart, image and app version: what the server runs
-│   ├── default.yaml       settings (timezone, LLM provider, retention, backup schedule)
-│   ├── global.yaml.gotmpl what every release gets as `global` (domain, hostIP, timezone)
-│   └── local.yaml         this server's Tailscale name and address (git-ignored, make local)
-├── Makefile               every command (make help)
-├── devops_guide.md        how to operate it, step by step
-├── Q&A.md                 quick answers: passwords, logs, stop and restart, dev images, scaling
-├── scripts/               what the make commands run (below)
-│
-│   one folder per release: <group>/<release>/values.yaml.gotmpl + the files it reads
-├── repository/            postgres · db-migrate (migrations/) · postgrest-issues · mongodb · backups
-├── message-broker/        kafka · kafka-ui
-├── observability/         prometheus · loki · tempo · alloy · mongodb-exporter
-│                          grafana (provisioning/, dashboards/)
-├── gateway/               caddy (Caddyfile) · keycloak (sync.sh: the realm as code) · oauth2-proxy · kube-api · headlamp
-├── llm/                   llm (config.yml: the models) · llm-sd · mcp-inspector · grafana-mcp · mongodb-mcp · postgres-mcp
-├── apps/                  yours: homelab-ui · agent-<name> (one per agent) · agent-toolbox · tasker-service
-│                          notification-service · kitchen-atelier (this server's additions only)
-└── templates/             myapi-a: a starting point for a new Python API (not deployed)
+ Mac
+  │ make servers      Ansible, over Tailscale SSH
+  ├──────────────────► every server: base · firewall · power · tailscale · garage · k3s
+  │
+  │ make bootstrap    Ansible, on the control plane
+  ├──────────────────► seeds: namespaces · monitoring CRDs · Argo CD · operator credentials
+  │                           · OpenBao seal key · root application "homelab"
+  │                                          │
+  │                                          ▼
+  │                     Argo CD renders gitops/ at the newest v* tag
+  │                     ┌────────────────────┴─────────────────────┐
+  │                     ▼                                          ▼
+  │            one Application per component             one Application per app
+  │            gitops/values.yaml components:            gitops/values.yaml apps:
+  │            third-party charts + gitops/local/*       charts from ghcr.io/<owner>/charts
+  │                                                      at gitops/releases/<chart>.yaml
+  │ make openbao      Ansible, against https://bao.<tailnet>
+  └──────────────────► OpenBao: KV engine · policies · Kubernetes login · Garage keys · Keycloak sign-in
 ```
 
-| Script | Run by | Does |
-|---|---|---|
-| `local.sh` | `make local` | writes `environments/local.yaml` from this machine's Tailscale name and address |
-| `secrets.sh` | `make secrets`, `secret-*`, `show-secrets`, every release's presync hook | creates, lists, shows, sets, rotates and checks the Secrets (`SPECS`: every Secret and key) |
-| `validate.sh` | `make validate` | checks before a deploy: tools, cluster, firewall, Secrets, the train renders, no port clash, each config with its own tool |
-| `verify.sh` | `make verify` | checks after a deploy, group by group, on the running homelab |
-| `rollout.sh` | `make pull`, `restart` | finds the releases of `R=`, `G=` or `S=` (`helmfile list`), then pulls their images again (`crictl pull`, once per image) or restarts their workloads and waits |
-| `users.sh` | `make user-*`, `sessions-revoke` | sign-in accounts, with Keycloak's `kcadm.sh` run inside its pod |
-| `dbmate.sh` | `make migrate-status`, `migrate-rollback` | a one-off copy of the db-migrate job |
-| `backups.sh` | `make backup`, `backups`, `restore-*` | runs the nightly backup jobs now, lists and restores dumps |
-| `download_models.sh` | `make llm-download`, `llm-models` | loads models through the LLM's API so they download before first use |
-| `_common.sh` | every script | colours, `k` (kubectl in namespace homelab), reading `local.yaml`, the PostgreSQL primary, `kcadm` |
+Three tools, three jobs:
 
-## Find your way
+- **Ansible** owns the servers and the one-time seeding.
+- **Argo CD** owns everything inside the cluster, including itself.
+- **Ansible**, from the Mac, owns OpenBao's configuration, because OpenBao must already run before it can be configured.
 
-**One rule for files.** Release `<release>` of group `<group>` is configured by `<group>/<release>/values.yaml.gotmpl`; the config files next to it (a `Caddyfile`, `prometheus.yml`, dashboards…) are read into it with `readFile` and mounted into the pod. The `platform` releases (CloudNativePG, Reloader) are public charts used as they are, so they have no folder.
+### Servers
 
-**Where a setting comes from**, lowest first; each layer overrides the one before:
-
-1. kube-charts' `app` chart defaults — security, probes, volumes, what every pod gets.
-2. For homelab-ui, agent-runtime and agent-toolbox: their repository's `devops/helm/values.yml`, built into their chart at release.
-3. `environments/global.yaml.gotmpl` — `global.domain`, `global.hostIP`, `global.timezone`.
-4. `<group>/<release>/values.yaml.gotmpl` — this server's choices. It can read `environments/*.yaml` as `.Values` (versions, settings, `domain`).
-
-**What `make apply` does** (`helmfile apply`):
-
-1. Reads `environments/` and stops if `local.yaml` isn't this server's Tailscale name and address.
-2. Renders every release (its values, its config files) and compares it with what runs (`helm diff`); only the releases that changed go on.
-3. Deploys them in `needs:` order, independent ones in parallel. For each one: the presync hook checks its Secrets exist, `helm upgrade --install` applies it, then waits until its pods are ready and its jobs are done (10 minutes, the LLM 60), then the postsync hook runs (PostgreSQL: wait for the operator).
-4. A pod restarts when its config files change (a checksum on the pod) or a Secret it reads changes (Reloader). Nothing else restarts.
-5. If one release fails, the releases after it don't run: fix it, `make apply` again.
-
-**What is deployed right now.** `environments/versions.yaml` at the commit the server has pulled is the release train. `make releases` (`helm list -A`) shows each release's chart version and app version on the cluster; an empty `make diff` means the server runs exactly what git says.
-
-**Where things are on the server.**
-
-| What | Where |
+| Role | Does |
 |---|---|
-| Every homelab pod, Service, Secret | Kubernetes namespace `homelab` (operators: `cnpg-system`, `reloader`) |
-| Volumes (databases, Prometheus, models…) | `/var/lib/rancher/k3s/storage/`, one folder per volume; kept when a release is uninstalled |
-| Secrets | Kubernetes Secrets, encrypted on disk by k3s; never in git |
-| Backups | `/var/backups/homelab/` (root only) |
-| k3s settings | `/etc/rancher/k3s/config.yaml`, `/etc/rancher/k3s/registries.yaml` (Docker Hub login) |
-| LAN firewall for Kubernetes' ports | `/etc/homelab/k3s-lan-guard.nft` |
+| `base` | packages, UTC clock, unattended upgrades with a reboot window per group, journal cap, kernel settings, a software watchdog fed by systemd, no swap, the `internal0` interface for node-local services |
+| `firewall` | nftables: trusts `lo`, `tailscale0`, `cni0` and `flannel.1`, accepts Tailscale's UDP port, drops the rest |
+| `power` | never sleeps; for `laptop`, ignores the lid and limits the battery charge to 80 % where the firmware exposes `charge_control_end_threshold`; otherwise set the limit in the BIOS |
+| `tailscale` | Tailscale SSH and auto-update, restarts `tailscaled` on failure, a health check that restarts it and reboots as a last resort, turns OpenSSH off |
+| `garage` | Garage S3 on the host, both nodes in one layout with replication factor 2, one bucket and key per consumer |
+| `k3s` | the k3s server on the control plane and an agent on each worker, both on their Tailscale address |
 
-**To change… edit… then.**
+`make servers` runs three plays in order: every server gets `base`, `firewall`, `power`, `tailscale` and `garage`; then the control plane gets `k3s`; then the workers join it. A worker waits for the control plane's join token, then waits until its node is `Ready`.
 
-| To change | Edit | Then |
-|---|---|---|
-| A service's version | `environments/versions.yaml` (`images:`) | `make diff`, `make apply` |
-| An app's version (after its tag) | `environments/versions.yaml` (`apps:`) | `make apply R=<app>` |
-| How a service runs (env, resources, ports) | `<group>/<release>/values.yaml.gotmpl` | `make diff R=<release>`, `make apply R=<release>` |
-| How an app runs | its repository's `devops/helm/values.yml`, then a new tag | bump `apps:`, `make apply R=<app>` |
-| A web route or a published port | `gateway/caddy/Caddyfile` (and `ports:` in `gateway/caddy/values.yaml.gotmpl`) | `make apply R=caddy` |
-| The realm, password policy, sign-in clients | `gateway/keycloak/sync.sh` | `make apply R=keycloak` |
-| What Prometheus scrapes | `observability/prometheus/prometheus.yml`, or `metrics:` in a release's values | `make apply R=prometheus` (or that release) |
-| A dashboard | `observability/grafana/dashboards/*.json` | `make apply R=grafana` |
-| The local models | `llm/llm/config.yml` | `make apply R=llm` |
-| A schema (`tasker`, `notification`, `issues`, `kitchen`) | `make migration-new NAME=…`, then the new file in `repository/db-migrate/migrations/` | `make migrate` |
-| Retention, backup schedule, the agent's LLM provider | `environments/default.yaml` | `make apply` |
-| A new Secret | `SPECS` in `scripts/secrets.sh` | `make secrets` |
-| What every pod gets (security, probes, labels) | kube-charts `charts/app`, then a new chart version | `charts.app` in `versions.yaml`, `make apply` |
+### Network
 
-## Resources and retention
-
-Sized for one machine with 16 threads and 32 GiB RAM. Memory limits:
-
-| Release | Memory |
-|---|---:|
-| LLM (`qwen3-8b` always on + one on-demand model) | 26 GiB |
-| PostgreSQL | 4 GiB |
-| Prometheus, Loki, Tempo, MongoDB | 3 GiB each |
-| Kafka | 2 GiB |
-| Keycloak | 1 GiB |
-| Alloy | 1 GiB |
-| Kafka UI, Grafana | 768 MiB each |
-| each agent (eight), agent-toolbox, backups | 512 MiB each |
-| Caddy, MCP Inspector | 256 MiB each |
-| homelab-ui, PostgREST, oauth2-proxy, kube-api | 128 MiB each |
-| Headlamp | 256 MiB |
-| mongodb-exporter, llm-sd, db-migrate | 64 MiB each |
-| grafana-mcp | 128 MiB |
-| mongodb-mcp, postgres-mcp | 384 MiB each |
-
-| Data | Kept for |
-|---|---|
-| Metrics (Prometheus) | 30 days or 50 GB, whichever comes first |
-| Logs (Loki) | 30 days (its compactor deletes older logs every 10 minutes) |
-| Traces (Tempo) | 7 days |
-| Kafka messages | 7 days, 10 GiB per partition |
-| Backups | 14 days |
-
-## The server
-
-The homelab runs on an Ubuntu laptop turned into an always-on server with single-node k3s: it never sleeps (lid closed included), keeps a fixed node address while it fails over from Ethernet to Wi-Fi, keeps Kubernetes' ports off the home network, reboots itself on a freeze or a stuck Tailscale, caps its battery at 80%, reports a heartbeat to an external monitor, and measures the internet speed every 2 hours into Grafana's **Server Health** dashboard.
-
-## Quickstart
-
-On the server, with k3s, Helm, helm-diff, helmfile and Tailscale installed (MagicDNS and HTTPS certificates on):
-
-```bash
-make local && make secrets                       # this server's name and address; every Secret
-make secret-set SECRET=agent-runtime KEY=llm-api-key
-make validate && make apply                      # the whole release train
-make user-add ACCOUNT=<name> && make user-admin ACCOUNT=<name>
-make verify
+```text
+                                     tailnet
+ ┌────────────────────────────────────────────────────────────────────────────────┐
+ │   control plane (tag:server)                          worker (tag:server)       │
+ │   ┌──────────────────────┐  6443 API · 10250 kubelet   ┌──────────────────────┐ │
+ │   │ tailscale0           │◄───────────────────────────►│ tailscale0           │ │
+ │   │ flannel.1 ◄──────────┼──── 8472/udp pod network ───┼──► flannel.1         │ │
+ │   │ garage :3901 ◄───────┼──── 3901 Garage replication ┼──► garage :3901      │ │
+ │   │ internal0 S3 :3900   │                             │ internal0 S3 :3900   │ │
+ │   └──────────────────────┘                             └──────────────────────┘ │
+ │   ingress proxies (tag:k8s-ingress) ◄── 443, 80 ── every member                  │
+ │   API proxy (tag:k8s-api)           ◄── 443 ────── admins, as system:masters     │
+ └────────────────────────────────────────────────────────────────────────────────┘
 ```
 
-Then open `https://<HOMELAB_DOMAIN>/status`. Everything else — installing Kubernetes, releasing an app, accounts, secrets, migrations, backups, troubleshooting — is in **[devops_guide.md](devops_guide.md)**.
+- Each node's Kubernetes address is its Tailscale address, and flannel runs its VXLAN over `tailscale0`. The two servers can sit on different networks.
+- `internal0` is a dummy interface with the same private address `<internal-ip>` on every node. Node-local clients (etcd snapshots, PostgreSQL and OpenBao backups) reach the local Garage at `<internal-ip>:3900` and never cross the tailnet.
+- Pods resolve tailnet names: CoreDNS forwards `<tailnet>` to Tailscale's resolver, and the node's `tailscaled` carries the traffic.
+- The Tailscale operator exposes two proxy groups, both on the control plane. `ingress` serves every Ingress as a Tailscale Service, and `api` serves the Kubernetes API as `homelab-api`.
+- An Ingress carries three annotations (from the `lib.ingress` template): proxy group `ingress`, tag `tag:k8s-ingress`, and HTTP redirect. The redirect makes the proxy advertise its Service at once. The policy approves it automatically, and the certificate follows.
+- An Ingress host is the full name, `<name>.<tailnet>`. The operator ignores a short name.
+
+The tailnet policy, `tailscale/policy.hujson`, is applied by the release workflow:
+
+| From | To | Ports |
+|---|---|---|
+| admins | `tag:k8s-api` | 443, impersonating `system:masters` |
+| members | `tag:k8s-ingress` | 443, 80 |
+| `tag:server` | `tag:k8s-ingress` | 443 (the blackbox probes) |
+| `tag:server` | `tag:server` | 6443, 10250, 8472/udp, 9100, 3901 |
+| admins | `tag:server` | 22 (Tailscale SSH as root), ICMP |
+
+### Delivery
+
+```text
+ feature/… ─┐
+ fix/…     ─┼──► develop ──pull request──► main ──► release workflow
+ docs/…    ─┘       ▲                                 ├─ applies the tailnet policy
+                    │                                 ├─ tags vX.Y.Z
+                    └──────── merges main back ◄──────┘
+                                                      ▼
+                                    Argo CD follows the newest v* tag (targetRevision "*")
+
+ app repository: tag vX.Y.Z ──► image + chart on GHCR ──► make deploy ──► promote workflow
+     ──► pull request "deploy(<chart>): X.Y.Z" on main, auto-merged ──► release ──► Argo CD
+```
+
+- `main` is protected: pull requests only, and the checks `Lint and validate` and `Test the tailnet policy` must pass.
+- The release tag is the version in `pyproject.toml` when it is newer than the last tag. Otherwise it is the next patch, so a deployment pull request also makes a release.
+- A deployment pull request changes only `gitops/releases/<chart>.yaml`. Two deployments of different apps never conflict, and a newer deployment of the same app closes the older pull request.
+- `make pin VERSION=<ref>` points the root application at a branch or tag, for example `develop` to try a change before releasing it. `make unpin` returns to `*`.
+
+### The gitops chart
+
+`gitops/` is a Helm chart that renders only Argo CD objects: the AppProjects `platform` and `apps`, and one Application per component and per app.
+
+| File | Holds |
+|---|---|
+| `values.yaml` `components:` | name → `namespace`, `wave`, `chart: local` for a chart of `gitops/local/`, `keepOnDelete` for data the cluster must not lose when its Application goes |
+| `values.yaml` `apps:` | the apps registry, below |
+| `values.yaml` `podSecurity:` | the Pod Security level of a namespace; `restricted` unless listed |
+| `versions.yaml` | `charts:` repository and version of each third-party chart, `images:` of the local charts |
+| `values/<component>.yaml` | values of a third-party chart, rendered with `tpl`, so `{{ .site.tailnet }}` and `{{ .site.registry }}` work |
+| `local/<chart>/` | the homelab's own charts; each receives `global.site`, `global.apps`, `global.images` and `global.namespaces` |
+| `releases/<chart>.yaml` | the deployed version of an app chart |
+| `templates/_helpers.tpl` | the shared source, values and sync policy of every Application |
+
+Every Application syncs automatically, prunes, heals drift, applies server-side and retries forever with backoff. Waves order the first sync:
+
+| Wave | Components |
+|---|---|
+| −50 … −25 | namespaces, monitoring CRDs, Argo CD, Tailscale operator, tailnet proxies |
+| −20 … −10 | External Secrets, Reloader, cert-manager, OpenBao, the secret store |
+| 0 … 5 | Prometheus stack, Loki, Tempo, blackbox exporter, CloudNativePG, Strimzi, PostgreSQL, Kafka, alerting, Alloy, OpenBao backups |
+| 10 … 15 | Keycloak, LLM, MCP servers, portal |
+| apps | every app, once the platform is there |
+
+The local charts:
+
+| Chart | Owns |
+|---|---|
+| `namespaces` | every namespace and its Pod Security level |
+| `tailscale-config` | the proxy groups, their placement, and tailnet name resolution in CoreDNS |
+| `secret-store` | the `openbao` ClusterSecretStore and the password generator |
+| `postgres` | the PostgreSQL cluster, its backups, one database and role per consumer |
+| `kafka` | the Kafka cluster, its topics, one SCRAM user per app |
+| `keycloak` | Keycloak and the `homelab` realm as code |
+| `observability` | alert rules, Alertmanager routes, tailnet probes |
+| `openbao-backup` | the daily OpenBao snapshot to Garage |
+| `llm` | llama-swap, loading local models on demand |
+| `mcp` | the Grafana and PostgreSQL MCP servers |
+| `portal` | the `homelab` Ingress routing each path to its app, and the apps' own secrets |
+| `lib` | shared templates: Ingress, ExternalSecret, PushSecret |
+
+### The apps registry
+
+An app is a key under `apps:` in `gitops/values.yaml`. Each field gives it something:
+
+| Field | Gives the app |
+|---|---|
+| `path` | a route on `https://homelab.<tailnet><path>` |
+| `role` | a Keycloak realm role that callers need |
+| `database: true` | a PostgreSQL database and role, as the Secret `<app>-postgres` |
+| `kafka.read`, `kafka.write`, `kafka.groups` | a SCRAM user with those ACLs, as the Secret `<app>-kafka` |
+| `client.roles` | a Keycloak service account with those roles, as the Secret `<app>-oidc` |
+| `secrets: true` or `secrets: <name>` | the Secret `<app>-secrets` or `<name>-secrets`, from OpenBao `apps/<app>` or `apps/<name>` |
+| `chart` | the chart to use when its name differs from the app's: the agents share `agent-runtime` |
+| `values` | extra values for the app's chart |
+
+Each app's chart receives `global.site`, `global.cluster` and `global.app`.
+
+### Secrets
+
+```text
+  PushSecret + Password generator ──┐                 make secret-set (you) ──┐
+  (database, Kafka, OIDC passwords) │                                          │
+                                    ▼                                          ▼
+                          OpenBao  kv/<path>  ◄──────────── policies, Kubernetes JWT login
+                                    │
+                    ExternalSecret  │  ClusterSecretStore "openbao"
+                                    ▼
+                          Kubernetes Secret ──► pod   (Reloader restarts it when the Secret changes)
+```
+
+| Path | Holds | Written by |
+|---|---|---|
+| `postgres/<consumer>` | database password | the cluster |
+| `kafka/<app>` | SCRAM password | the cluster |
+| `oidc/<client>` | Keycloak client secret | the cluster |
+| `keycloak/admin`, `grafana/admin` | bootstrap administrators | the cluster |
+| `garage/cnpg`, `garage/openbao` | Garage keys of the backups | `make openbao` |
+| `alerting`, `apps/<name>`, `mcp/grafana` | what only you can give | you |
+
+- OpenBao runs on the control plane with Raft storage and a static seal key. `make bootstrap` creates the key as the Secret `openbao-seal`, so OpenBao unseals itself after a restart.
+- `make openbao` initialises OpenBao once. It writes the recovery keys and the root token to `~/.homelab/openbao-init.json` on the Mac; move them to a password manager.
+- External Secrets signs in with its service account token (`jwt` auth, role `external-secrets`). It may create, read and update `kv/*` and nothing else.
+- OpenBao writes its audit log to standard output, so it lands in Loki.
+
+### Identity
+
+Keycloak's realm `homelab` is rendered from the apps registry:
+
+- one realm role per app `role:`;
+- the group `homelab-admins`, which has every role, and the group `homelab-users`, which has the roles in `gitops/local/keycloak/values.yaml` `userRoles`;
+- the public client `portal`, which homelab-ui uses;
+- one service-account client per app with `client:`;
+- the platform clients `argocd`, `grafana` and `openbao`.
+
+New accounts must change their first password and set up TOTP. Sessions last eight hours.
+
+### Data and backups
+
+| Data | Lives on | Backed up to Garage | When | Kept |
+|---|---|---|---|---|
+| PostgreSQL | worker | bucket `postgres`, with continuous WAL | daily at 03:00 | 30 days |
+| OpenBao | control plane | bucket `openbao` | daily at 02:30 | 30 days |
+| etcd | control plane | bucket `etcd` | every 6 hours | 28 snapshots |
+| Kafka | worker | not backed up: topics are a transport, not a record | | |
+
+Garage runs on both servers with a replication factor of 2, so every bucket is on both disks.
+
+### Observability
+
+| Signal | Path | Kept |
+|---|---|---|
+| Metrics | node-exporter, kube-state-metrics and ServiceMonitors ► Prometheus | 15 days, at most 18 GB |
+| Logs | Alloy on every node ► Loki | 30 days |
+| Traces | apps send OTLP to `k8s-monitoring-alloy-receiver.telemetry.svc` on `4317` (gRPC) or `4318` (HTTP) ► Tempo | 7 days |
+| Probes | blackbox exporter calls each address over the tailnet | |
+
+| Alert | Fires when |
+|---|---|
+| `EndpointDown` | an address does not answer |
+| `ApplicationOutOfSync`, `ApplicationUnhealthy` | an Argo CD application drifts or degrades |
+| `ExternalSecretFailing` | a Secret cannot be read from OpenBao |
+| `OpenBaoSealed` | OpenBao is sealed |
+| `GarageNodeDown` | a Garage node is unreachable |
+| `PostgresBackupStale`, `OpenBaoSnapshotStale` | a backup is overdue |
+
+Alertmanager sends to email and Slack, and pings a healthchecks.io heartbeat. If the heartbeat stops, the outside service tells you the homelab is down.
+
+### Security
+
+- Reachable only on the tailnet; HTTPS everywhere, with Tailscale certificates.
+- No OpenSSH: admins use Tailscale SSH. The firewall drops whatever does not come over the tailnet or the cluster network.
+- Pod Security `restricted` everywhere except `tailscale`, `monitoring` and `telemetry`, which need host access.
+- k3s encrypts Secrets at rest and writes an API audit log.
+- Every credential inside the cluster is generated, stored in OpenBao and handed to one consumer. OpenBao policies are least-privilege.
+- Keycloak requires TOTP. Argo CD and OpenBao admit only `homelab-admins`.
+
+### Repository layout
+
+```text
+ansible/
+  inventory/           hosts.example.yml · group_vars/{all,control_plane,workers}.yml
+  playbooks/           servers · bootstrap · openbao · pin
+  roles/               base · firewall · power · tailscale · garage · k3s · cluster_bootstrap · openbao
+gitops/
+  values.yaml          components, apps registry, pod security
+  versions.yaml        third-party charts and images
+  values/              one file per third-party chart
+  local/               the homelab's own charts
+  releases/            one version file per app chart
+  templates/           projects, components, apps, shared helpers
+tailscale/policy.hujson
+tools/                 render.py · policy.py · lint-values.yaml
+.github/workflows/     check · release · promote
+Makefile
+```
+
+### Extend it
+
+**Add an app**
+
+1. Publish its image and chart to `ghcr.io/<owner>` from the app's repository.
+2. Add it under `apps:` in `gitops/values.yaml` with the fields it needs.
+3. Add `gitops/releases/<chart>.yaml` with `version: <X.Y.Z>`.
+4. If it has `secrets:`, store them with `make secret-set SECRET=apps/<name> KEYS="…"`.
+5. Open a pull request to develop, then release.
+
+**Add a component**
+
+1. Third-party chart: add its repository and version under `charts:` in `gitops/versions.yaml`, and its values in `gitops/values/<name>.yaml`. Local chart: add `gitops/local/<name>/` and set `chart: local`.
+2. Add it under `components:` with its namespace and wave.
+3. A new namespace goes in the `namespaces` chart, and it needs a `podSecurity` entry if `restricted` is too strict.
+4. Pods that must run on the control plane need `nodeSelector` `node-role.kubernetes.io/control-plane: "true"` and a toleration of its taint.
+
+**Add a server**
+
+1. Install Ubuntu, then join it to the tailnet with `tag:server`.
+2. Add it under `workers:` in `ansible/inventory/hosts.yml`.
+3. Run `make servers`.
+
+### Checks
+
+`make check` runs what CI runs:
+
+| Step | Checks |
+|---|---|
+| `make lint` | yamllint, ansible-lint (production profile), ruff, ty, `helm lint` of every local chart and of `gitops/` |
+| `make render` | renders every component and app into `.cache/render` with `tools/render.py`, using the released charts |
+| `make validate` | kubeconform on the rendered manifests, and that every tag in the tailnet policy has an owner |
+
+CI runs `make check` on every pull request and on develop. On a pull request to main, Tailscale also runs the policy's `tests` against the live tailnet.
