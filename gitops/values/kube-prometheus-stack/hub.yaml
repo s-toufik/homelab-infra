@@ -83,11 +83,6 @@ grafana:
     annotations:
       tailscale.com/proxy-group: ingress
       tailscale.com/tags: tag:k8s-ingress
-    hosts:
-      - grafana
-    tls:
-      - hosts:
-          - grafana
   sidecar:
     dashboards:
       enabled: true
