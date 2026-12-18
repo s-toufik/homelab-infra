@@ -149,7 +149,7 @@ Three tools, three jobs:
 |---|---|
 | `base` | packages, UTC clock, unattended upgrades with a reboot window per group, journal cap, kernel settings, a software watchdog fed by systemd, no swap, the `internal0` interface for node-local services |
 | `firewall` | nftables: trusts `lo`, `tailscale0`, `cni0` and `flannel.1`, accepts Tailscale's UDP port, drops the rest |
-| `power` | never sleeps; for `laptop`, ignores the lid and limits the battery charge to 80 % |
+| `power` | never sleeps; for `laptop`, ignores the lid and limits the battery charge to 80 % where the firmware exposes `charge_control_end_threshold`; otherwise set the limit in the BIOS |
 | `tailscale` | Tailscale SSH and auto-update, restarts `tailscaled` on failure, a health check that restarts it and reboots as a last resort, turns OpenSSH off |
 | `garage` | Garage S3 on the host, both nodes in one layout with replication factor 2, one bucket and key per consumer |
 | `k3s` | the k3s server on the control plane and an agent on each worker, both on their Tailscale address |
