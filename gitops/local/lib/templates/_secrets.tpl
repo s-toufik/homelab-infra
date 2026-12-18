@@ -57,13 +57,16 @@ spec:
 {{- end -}}
 
 {{- define "lib.ingress" -}}
+{{- $proxyGroup := .proxyGroup | default "ingress" -}}
+{{- $tags := dict "ingress" "tag:k8s-ingress" "telemetry" "tag:hub-telemetry" -}}
 apiVersion: networking.k8s.io/v1
 kind: Ingress
 metadata:
   name: {{ .name }}
   namespace: {{ .namespace }}
   annotations:
-    tailscale.com/proxy-group: {{ .proxyGroup | default "ingress" }}
+    tailscale.com/proxy-group: {{ $proxyGroup }}
+    tailscale.com/tags: {{ required (printf "no tag for proxy group %s" $proxyGroup) (get $tags $proxyGroup) }}
 spec:
   ingressClassName: tailscale
   tls:
