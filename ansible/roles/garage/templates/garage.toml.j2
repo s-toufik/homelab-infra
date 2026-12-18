@@ -7,7 +7,7 @@ consistency_mode = "degraded"
 compression_level = 2
 
 rpc_bind_addr = "[::]:{{ garage_rpc_port }}"
-rpc_public_addr = "{{ garage_tailscale_ip.stdout }}:{{ garage_rpc_port }}"
+rpc_public_addr = "{{ tailscale_ip }}:{{ garage_rpc_port }}"
 rpc_secret = "{{ garage_secrets.rpc_secret }}"
 
 [s3_api]

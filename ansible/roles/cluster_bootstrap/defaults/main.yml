@@ -1,15 +1,8 @@
 cluster_bootstrap_revision: "*"
 cluster_bootstrap_seeds:
-  hub:
-    - namespaces
-    - prometheus-operator-crds
-    - tailscale-operator
-    - tailscale-config
-    - argo-cd
-  workloads:
-    - namespaces
-    - tailscale-operator
-    - tailscale-config
+  - namespaces
+  - prometheus-operator-crds
+  - argo-cd
 cluster_bootstrap_repository_root: "{{ playbook_dir }}/../.."
 cluster_bootstrap_work: "{{ cluster_bootstrap_repository_root }}/.cache/bootstrap"
 cluster_bootstrap_field_manager: argocd-controller

@@ -1,5 +1,5 @@
-- name: Seed every cluster and hand it to Argo CD
-  hosts: hub[0]:workloads[0]
+- name: Seed the cluster and hand it to Argo CD
+  hosts: control_plane[0]
   gather_facts: false
   roles:
     - cluster_bootstrap

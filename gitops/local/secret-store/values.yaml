@@ -1,4 +1,6 @@
 openbao:
+  address: http://openbao.openbao.svc:8200
+  authPath: jwt
   path: kv
   audience: openbao
   role: external-secrets

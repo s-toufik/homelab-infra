@@ -2,10 +2,10 @@ schedule: "30 2 * * *"
 retention: 30d
 openbao:
   address: http://openbao.openbao.svc:8200
-  authPath: jwt-hub
+  authPath: jwt
   role: snapshot
   audience: openbao
 garage:
   endpoint: http://10.250.0.1:3900
   bucket: openbao
-  secretKey: hub/garage/openbao
+  secretKey: garage/openbao

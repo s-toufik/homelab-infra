@@ -5,7 +5,7 @@
     pod: "{{ openbao_pod }}"
     command: bao status -format=json
   register: openbao_status
-  delegate_to: "{{ groups['hub'][0] }}"
+  delegate_to: "{{ cluster_server }}"
   failed_when: openbao_status.stdout | length == 0
 
 - name: Initialise OpenBao
@@ -21,7 +21,7 @@
           -recovery-shares={{ openbao_recovery_shares }}
           -recovery-threshold={{ openbao_recovery_threshold }}
       register: openbao_init
-      delegate_to: "{{ groups['hub'][0] }}"
+      delegate_to: "{{ cluster_server }}"
       no_log: true
 
     - name: Read the seal key
@@ -31,7 +31,7 @@
         namespace: "{{ openbao_namespace }}"
         name: openbao-seal
       register: openbao_seal
-      delegate_to: "{{ groups['hub'][0] }}"
+      delegate_to: "{{ cluster_server }}"
       no_log: true
 
     - name: Create the folder of the recovery material

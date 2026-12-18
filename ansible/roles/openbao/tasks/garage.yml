@@ -2,7 +2,7 @@
   ansible.builtin.slurp:
     src: /etc/garage.toml
   register: openbao_garage_config
-  delegate_to: "{{ groups['hub'][0] }}"
+  delegate_to: "{{ cluster_server }}"
   no_log: true
 
 - name: Read the backup keys
@@ -16,7 +16,7 @@
   loop_control:
     label: "{{ item.key }}"
   register: openbao_garage_keys
-  delegate_to: "{{ groups['hub'][0] }}"
+  delegate_to: "{{ cluster_server }}"
   no_log: true
 
 - name: Store the backup keys

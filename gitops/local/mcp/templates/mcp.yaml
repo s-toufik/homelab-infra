@@ -1,7 +1,7 @@
 {{- $servers := dict
   "grafana-mcp" (dict "image" (index .Values.global.images "grafana-mcp") "args" (list "--transport" "streamable-http" "--address" "0.0.0.0:8000") "secret" "grafana-mcp")
   "postgres-mcp" (dict "image" (index .Values.global.images "postgres-mcp") "args" (list "--transport" "sse" "--sse-host" "0.0.0.0" "--sse-port" "8000" "--access-mode" "restricted") "secret" "mcp-postgres") }}
-{{ include "lib.external" (dict "name" "grafana-mcp" "namespace" .Release.Namespace "key" .Values.grafana.secretKey "template" (dict "data" (dict "GRAFANA_URL" (printf "https://grafana.%s" .Values.global.site.tailnet) "GRAFANA_SERVICE_ACCOUNT_TOKEN" "{{ .token }}"))) }}
+{{ include "lib.external" (dict "name" "grafana-mcp" "namespace" .Release.Namespace "key" .Values.grafana.secretKey "template" (dict "data" (dict "GRAFANA_URL" "http://kube-prometheus-stack-grafana.monitoring.svc" "GRAFANA_SERVICE_ACCOUNT_TOKEN" "{{ .token }}"))) }}
 {{- range $name, $server := $servers }}
 ---
 apiVersion: apps/v1

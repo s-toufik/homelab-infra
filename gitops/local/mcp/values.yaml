@@ -1,5 +1,5 @@
 grafana:
-  secretKey: workloads/mcp/grafana
+  secretKey: mcp/grafana
 resources:
   requests:
     cpu: 10m

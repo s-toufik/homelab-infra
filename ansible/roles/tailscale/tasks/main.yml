@@ -1,3 +1,12 @@
+- name: Read this node's Tailscale address
+  ansible.builtin.command: tailscale ip -4
+  register: tailscale_address
+  changed_when: false
+
+- name: Remember this node's Tailscale address
+  ansible.builtin.set_fact:
+    tailscale_ip: "{{ tailscale_address.stdout_lines | first }}"
+
 - name: Read the Tailscale preferences
   ansible.builtin.command: tailscale debug prefs
   register: tailscale_prefs

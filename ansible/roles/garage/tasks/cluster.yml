@@ -29,7 +29,7 @@
       zone: "{{ garage_zone }}"
       capacity: "{{ hostvars[item].garage_capacity | human_to_bytes }}"
       tags:
-        - "{{ hostvars[item].cluster_role }}"
+        - "{{ item }}"
   loop: "{{ ansible_play_hosts }}"
 
 - name: Find the nodes without capacity

@@ -6,13 +6,13 @@ all:
       repository: https://github.com/<owner>/homelab-infra.git
       registry: ghcr.io/<owner>
   children:
-    hub:
+    control_plane:
       hosts:
-        hub-1:
+        server-1:
           power_profile: minipc
           garage_capacity: 60G
-    workloads:
+    workers:
       hosts:
-        workloads-1:
+        worker-1:
           power_profile: laptop
           garage_capacity: 200G

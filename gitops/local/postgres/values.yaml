@@ -14,7 +14,7 @@ backup:
   retention: 30d
   endpoint: http://10.250.0.1:3900
   bucket: postgres
-  secretKey: workloads/garage/cnpg
+  secretKey: garage/cnpg
 databases:
   - name: keycloak
     namespace: identity

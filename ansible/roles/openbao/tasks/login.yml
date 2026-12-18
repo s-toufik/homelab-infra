@@ -1,33 +1,27 @@
-- name: Read the service account key of {{ openbao_cluster }}
+- name: Read the service account key of the cluster
   ansible.builtin.command: openssl rsa -in {{ openbao_service_account_key }} -pubout
   register: openbao_public_key
-  delegate_to: "{{ groups[openbao_cluster][0] }}"
+  delegate_to: "{{ cluster_server }}"
   changed_when: false
 
-- name: Enable the login of {{ openbao_cluster }}
+- name: Enable the service account login
   community.hashi_vault.vault_write:
-    path: "sys/auth/jwt-{{ openbao_cluster }}"
+    path: sys/auth/jwt
     data:
       type: jwt
-  when: ("jwt-" ~ openbao_cluster ~ "/") not in openbao_auth.data.data
+  when: "'jwt/' not in openbao_auth.data.data"
 
-- name: Trust the service accounts of {{ openbao_cluster }}
+- name: Trust the service accounts of the cluster
   community.hashi_vault.vault_write:
-    path: "auth/jwt-{{ openbao_cluster }}/config"
+    path: auth/jwt/config
     data:
       bound_issuer: "{{ openbao_issuer }}"
       jwt_validation_pubkeys:
         - "{{ openbao_public_key.stdout }}"
 
-- name: Write the policy of {{ openbao_cluster }}
+- name: Let External Secrets sign in
   community.hashi_vault.vault_write:
-    path: "sys/policies/acl/eso-{{ openbao_cluster }}"
-    data:
-      policy: "{{ lookup('ansible.builtin.template', 'eso.hcl.j2') }}"
-
-- name: Let External Secrets sign in from {{ openbao_cluster }}
-  community.hashi_vault.vault_write:
-    path: "auth/jwt-{{ openbao_cluster }}/role/external-secrets"
+    path: auth/jwt/role/external-secrets
     data:
       role_type: jwt
       bound_audiences:
@@ -35,13 +29,13 @@
       user_claim: sub
       bound_subject: system:serviceaccount:external-secrets:external-secrets
       token_policies:
-        - "eso-{{ openbao_cluster }}"
+        - external-secrets
       token_ttl: 15m
       token_max_ttl: 30m
 
 - name: Let the snapshot job sign in
   community.hashi_vault.vault_write:
-    path: "auth/jwt-{{ openbao_cluster }}/role/snapshot"
+    path: auth/jwt/role/snapshot
     data:
       role_type: jwt
       bound_audiences:
@@ -52,4 +46,3 @@
         - snapshot
       token_ttl: 10m
       token_max_ttl: 10m
-  when: openbao_cluster == 'hub'

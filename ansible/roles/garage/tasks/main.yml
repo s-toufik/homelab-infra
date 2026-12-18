@@ -61,11 +61,6 @@
   run_once: true
   no_log: true
 
-- name: Read this node's Tailscale address
-  ansible.builtin.command: tailscale ip -4
-  register: garage_tailscale_ip
-  changed_when: false
-
 - name: Write the garage settings
   ansible.builtin.template:
     src: garage.toml.j2
