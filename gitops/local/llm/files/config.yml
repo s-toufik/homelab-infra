@@ -19,7 +19,6 @@ models:
       --ctx-size 32768
       --parallel 1
       --threads 12
-    aliases: [qwen3.5-0.8b]
     ttl: &ondemand_ttl 300
 
   qwen3-1.7b:
@@ -29,7 +28,6 @@ models:
       --ctx-size 32768
       --parallel 1
       --threads 12
-    aliases: [qwen3-1.7b]
     ttl: *ondemand_ttl
 
   qwen3.5-2b:
@@ -39,7 +37,6 @@ models:
       --ctx-size 32768
       --parallel 1
       --threads 12
-    aliases: [qwen3.5-2b]
     ttl: *ondemand_ttl
 
   lfm2-8b-a1b:
@@ -49,7 +46,6 @@ models:
       --ctx-size 16384
       --parallel 1
       --threads 12
-    aliases: [lfm2-8b-a1b]
     ttl: *ondemand_ttl
 
   ministral-8b-instruct-2410:
@@ -59,7 +55,6 @@ models:
       --ctx-size 16384
       --parallel 1
       --threads 12
-    aliases: [ministral-8b-instruct-2410]
     ttl: *ondemand_ttl
 
   qwen3-8b:
@@ -69,7 +64,6 @@ models:
       --ctx-size 16384
       --parallel 1
       --threads 12
-    aliases: [qwen3-8b]
     ttl: 0
 
   gigachat3.1-10b-a1.8b:
@@ -79,7 +73,6 @@ models:
       --ctx-size 16384
       --parallel 1
       --threads 12
-    aliases: [gigachat3.1-10b-a1.8b]
     ttl: *ondemand_ttl
 
   qwen3-14b:
@@ -89,7 +82,6 @@ models:
       --ctx-size 16384
       --parallel 1
       --threads 12
-    aliases: [qwen3-14b]
     ttl: *ondemand_ttl
 
 groups:
