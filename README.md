@@ -319,6 +319,27 @@ New accounts must change their first password and set up TOTP. Sessions last eig
 
 Garage runs on both servers with a replication factor of 2, so every bucket is on both disks.
 
+PostgreSQL writes to a folder of its bucket, named by `backup.serverName` in `gitops/local/postgres/values.yaml`. A restore is a values change: with `restore.enabled`, the chart bootstraps the Cluster from a folder instead of an empty `initdb`, and the restored Cluster writes to a new one.
+
+```text
+ bucket postgres
+ ├── <folder>/       ── base backup + WAL up to the target ──► Cluster postgres (bootstrap.recovery)
+ └── <new folder>/   ◄── WAL and daily backups ─────────────────────────┘
+```
+
+| Value | Means |
+|---|---|
+| `backup.serverName` | the folder the Cluster writes its WAL and backups to |
+| `restore.enabled` | bootstrap the Cluster from the bucket; a Cluster that already exists ignores it |
+| `restore.serverName` | the folder to read; it must differ from `backup.serverName` |
+| `restore.backupID` | restore exactly that backup, the `ID` column of `kubectl get backups` |
+| `restore.targetTime` | restore that moment, in RFC 3339; with neither, everything archived is restored |
+
+- CloudNativePG refuses to write to a folder that holds another cluster's WAL, so each restore starts a new folder. Retention no longer prunes the old one, which is deleted by hand once the new one holds 30 days of backups.
+- The Cluster keeps its name, so `postgres-rw`, the consumers' Secrets and their passwords stay the same. The new Cluster sets every role's password again from its `role-<consumer>` Secret, so the passwords are the ones in OpenBao, not the ones in the backup.
+- Every database comes back to the same moment, Keycloak's included.
+- The steps are in the DevOps guide, "Restore PostgreSQL".
+
 ### Observability
 
 | Signal | Path | Kept |
