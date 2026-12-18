@@ -3,11 +3,6 @@ site:
   repository: ""
   registry: ""
   revision: ""
-clusters:
-  hub:
-    server: https://kubernetes.default.svc
-  workloads:
-    server: "https://workloads-api.{{ .site.tailnet }}"
 podSecurity:
   tailscale: privileged
   monitoring: privileged
@@ -15,125 +10,99 @@ podSecurity:
   apps: restricted
 components:
   namespaces:
-    clusters: [hub, workloads]
     namespace: kube-system
     wave: -50
     keepOnDelete: true
     chart: local
   argo-cd:
-    clusters: [hub]
     namespace: argocd
     wave: -40
     keepOnDelete: true
   prometheus-operator-crds:
-    clusters: [hub, workloads]
     namespace: kube-system
     wave: -45
     keepOnDelete: true
   tailscale-operator:
-    clusters: [hub, workloads]
     namespace: tailscale
     wave: -30
     keepOnDelete: true
   tailscale-config:
-    clusters: [hub, workloads]
     namespace: tailscale
     wave: -25
     keepOnDelete: true
     chart: local
   external-secrets:
-    clusters: [hub, workloads]
     namespace: external-secrets
     wave: -20
   reloader:
-    clusters: [hub, workloads]
     namespace: reloader
     wave: -20
   cert-manager:
-    clusters: [workloads]
     namespace: cert-manager
     wave: -20
   openbao:
-    clusters: [hub]
     namespace: openbao
     wave: -15
     keepOnDelete: true
   secret-store:
-    clusters: [hub, workloads]
     namespace: external-secrets
     wave: -10
     chart: local
   kube-prometheus-stack:
-    clusters: [hub, workloads]
     namespace: monitoring
     wave: 0
   loki:
-    clusters: [hub]
     namespace: monitoring
     wave: 0
   tempo:
-    clusters: [hub]
     namespace: monitoring
     wave: 0
   prometheus-blackbox-exporter:
-    clusters: [hub]
     namespace: monitoring
     wave: 0
   observability:
-    clusters: [hub]
     namespace: monitoring
     wave: 5
     chart: local
   k8s-monitoring:
-    clusters: [hub, workloads]
     namespace: telemetry
     wave: 5
   openbao-backup:
-    clusters: [hub]
     namespace: openbao
     wave: 5
     chart: local
   cloudnative-pg:
-    clusters: [workloads]
     namespace: cnpg-system
     wave: 0
   plugin-barman-cloud:
-    clusters: [workloads]
     namespace: cnpg-system
     wave: 2
   strimzi-kafka-operator:
-    clusters: [workloads]
     namespace: kafka
     wave: 0
   postgres:
-    clusters: [workloads]
     namespace: databases
     wave: 5
     keepOnDelete: true
     chart: local
   kafka:
-    clusters: [workloads]
     namespace: kafka
     wave: 5
     keepOnDelete: true
     chart: local
   keycloak:
-    clusters: [workloads]
     namespace: identity
     wave: 10
     chart: local
   llm:
-    clusters: [workloads]
     namespace: llm
     wave: 10
     chart: local
   mcp:
-    clusters: [workloads]
     namespace: llm
     wave: 15
     chart: local
   portal:
-    clusters: [workloads]
     namespace: apps
     wave: 15
     chart: local

@@ -1,8 +1,8 @@
 - name: Read the manifests of {{ cluster_bootstrap_seed }}
   ansible.builtin.set_fact:
     cluster_bootstrap_documents: >-
-      {{ lookup('ansible.builtin.file', cluster_bootstrap_work ~ '/render/' ~ cluster_role ~ '/'
-         ~ cluster_bootstrap_seed ~ '-' ~ cluster_role ~ '.yaml') | from_yaml_all | select | list }}
+      {{ lookup('ansible.builtin.file', cluster_bootstrap_work ~ '/render/' ~ cluster_bootstrap_seed ~ '.yaml')
+         | from_yaml_all | select | list }}
     cluster_bootstrap_namespace: >-
       {{ (lookup('ansible.builtin.file', cluster_bootstrap_repository_root ~ '/gitops/values.yaml')
           | from_yaml).components[cluster_bootstrap_seed].namespace }}

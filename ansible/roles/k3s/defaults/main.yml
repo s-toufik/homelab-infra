@@ -12,3 +12,4 @@ k3s_snapshot_schedule: "0 */6 * * *"
 k3s_snapshot_retention: 28
 k3s_psa_exempt_namespaces:
   - kube-system
+k3s_server: "{{ inventory_hostname in groups['control_plane'] }}"

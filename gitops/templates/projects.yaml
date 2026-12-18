@@ -6,11 +6,11 @@ metadata:
   annotations:
     argocd.argoproj.io/sync-wave: "-100"
 spec:
-  description: Platform components of every cluster
+  description: Platform components of the homelab
   sourceRepos:
     - "*"
   destinations:
-    - name: "*"
+    - server: https://kubernetes.default.svc
       namespace: "*"
   clusterResourceWhitelist:
     - group: "*"
@@ -28,7 +28,7 @@ spec:
   sourceRepos:
     - {{ .Values.site.registry }}/charts
   destinations:
-    - name: workloads
+    - server: https://kubernetes.default.svc
       namespace: apps
   clusterResourceWhitelist: []
   namespaceResourceBlacklist:

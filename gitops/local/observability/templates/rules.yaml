@@ -59,7 +59,7 @@ spec:
           labels:
             severity: critical
           annotations:
-            summary: "Garage on {{ "{{" }} $labels.cluster {{ "}}" }} is down"
+            summary: "Garage at {{ "{{" }} $labels.instance {{ "}}" }} is down"
             description: "Backups of that server cannot be written."
         - alert: PostgresBackupStale
           expr: time() - cnpg_collector_last_available_backup_timestamp > 2 * 86400

@@ -5,12 +5,12 @@ metadata:
 spec:
   provider:
     vault:
-      server: https://bao.{{ .Values.global.site.tailnet }}
+      server: {{ .Values.openbao.address }}
       path: {{ .Values.openbao.path }}
       version: v2
       auth:
         jwt:
-          path: jwt-{{ .Values.global.cluster }}
+          path: {{ .Values.openbao.authPath }}
           role: {{ .Values.openbao.role }}
           kubernetesServiceAccountToken:
             serviceAccountRef:

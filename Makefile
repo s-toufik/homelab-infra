@@ -28,7 +28,7 @@ servers: ## Configure every server, or only LIMIT=<host>
 	$(PLAYBOOK) playbooks/servers.yml $(if $(LIMIT),--limit $(LIMIT))
 
 .PHONY: bootstrap
-bootstrap: ## Seed both clusters and hand them to Argo CD; REVISION=<git ref> follows a branch
+bootstrap: ## Seed the cluster and hand it to Argo CD; REVISION=<git ref> follows a branch
 	$(PLAYBOOK) playbooks/bootstrap.yml -e 'cluster_bootstrap_revision=$(REVISION)'
 
 .PHONY: openbao
@@ -45,17 +45,14 @@ unpin: ## Follow the newest homelab-infra tag again
 	$(PLAYBOOK) playbooks/pin.yml -e 'cluster_bootstrap_revision=*'
 
 .PHONY: kubeconfig
-kubeconfig: ## Add the hub and workloads contexts to ~/.kube/config
-	$(TAILSCALE) configure kubeconfig hub-api
-	$(TAILSCALE) configure kubeconfig workloads-api
-	kubectl config rename-context hub-api.$(TAILNET) hub
-	kubectl config rename-context workloads-api.$(TAILNET) workloads
+kubeconfig: ## Add the homelab context to ~/.kube/config
+	$(TAILSCALE) configure kubeconfig homelab-api
+	kubectl config rename-context homelab-api.$(TAILNET) homelab
 
 .PHONY: status
 status: ## Show the nodes and every Argo CD application
-	kubectl --context hub get nodes
-	kubectl --context workloads get nodes
-	kubectl --context hub -n argocd get applications \
+	kubectl --context homelab get nodes
+	kubectl --context homelab -n argocd get applications \
 		-o custom-columns='NAME:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status,REVISION:.status.sync.revision'
 
 .PHONY: deploy
@@ -83,7 +80,7 @@ secret-rotate: ## Give KEY (default password) at SECRET=<path> a new random valu
 user-add: ## Create USER=<name> in GROUP=<homelab-users|homelab-admins>, asking a first password
 	@test -n "$(USER)" || { echo 'USER=<name> is required'; exit 1; }
 	@read -rsp "first password for $(USER): " password; echo; \
-	kubectl --context workloads -n identity exec -i deploy/keycloak -- sh -ec '\
+	kubectl --context homelab -n identity exec -i deploy/keycloak -- sh -ec '\
 		kc="/opt/keycloak/bin/kcadm.sh"; cfg=/tmp/kcadm-$$$$.config; \
 		$$kc config credentials --config $$cfg --server http://localhost:8080 --realm master \
 			--user "$$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$$KC_BOOTSTRAP_ADMIN_PASSWORD"; \
@@ -95,7 +92,7 @@ user-add: ## Create USER=<name> in GROUP=<homelab-users|homelab-admins>, asking 
 .PHONY: user-disable
 user-disable: ## Disable USER=<name>
 	@test -n "$(USER)" || { echo 'USER=<name> is required'; exit 1; }
-	kubectl --context workloads -n identity exec deploy/keycloak -- sh -ec '\
+	kubectl --context homelab -n identity exec deploy/keycloak -- sh -ec '\
 		kc="/opt/keycloak/bin/kcadm.sh"; cfg=/tmp/kcadm-$$$$.config; \
 		$$kc config credentials --config $$cfg --server http://localhost:8080 --realm master \
 			--user "$$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$$KC_BOOTSTRAP_ADMIN_PASSWORD"; \
@@ -105,15 +102,15 @@ user-disable: ## Disable USER=<name>
 .PHONY: kafka-consume
 kafka-consume: ## Print the messages of TOPIC=<topic>, read as the app APP=<app>
 	@test -n "$(TOPIC)" -a -n "$(APP)" || { echo 'TOPIC=<topic> APP=<app> are required'; exit 1; }
-	@kubectl --context workloads -n kafka get secret kafka-user-$(APP) -o jsonpath='{.data.password}' | base64 -d | \
-	kubectl --context workloads -n kafka exec -i kafka-combined-0 -- sh -ec '\
+	@kubectl --context homelab -n kafka get secret kafka-user-$(APP) -o jsonpath='{.data.password}' | base64 -d | \
+	kubectl --context homelab -n kafka exec -i kafka-combined-0 -- sh -ec '\
 		config=/tmp/consumer-$$$$.properties; \
 		printf "security.protocol=SASL_PLAINTEXT\nsasl.mechanism=SCRAM-SHA-512\nsasl.jaas.config=org.apache.kafka.common.security.scram.ScramLoginModule required username=\"%s\" password=\"%s\";\n" "$$1" "$$(cat)" > $$config; \
 		/opt/kafka/bin/kafka-console-consumer.sh --bootstrap-server localhost:9092 --consumer.config $$config \
 			--topic "$$2" --from-beginning --timeout-ms 10000' sh "$(APP)" "$(TOPIC)"
 
 .PHONY: render
-render: ## Render every component of both clusters into .cache/render, with the released charts from this repository's registry
+render: ## Render every component and app into .cache/render, with the released charts from this repository's registry
 	uv run python tools/render.py --registry $(REGISTRY)
 
 .PHONY: lint

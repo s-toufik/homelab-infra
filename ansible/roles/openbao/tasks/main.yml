@@ -13,11 +13,8 @@
     - name: Enable the engines and the audit log
       ansible.builtin.include_tasks: engines.yml
 
-    - name: Let each cluster read its own secrets
-      ansible.builtin.include_tasks: cluster.yml
-      loop: "{{ openbao_clusters }}"
-      loop_control:
-        loop_var: openbao_cluster
+    - name: Let the cluster's service accounts sign in
+      ansible.builtin.include_tasks: login.yml
 
     - name: Store the backup credentials of each consumer
       ansible.builtin.include_tasks: garage.yml

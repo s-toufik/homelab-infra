@@ -1,5 +1,5 @@
 - name: Point the root application at a revision
-  hosts: hub[0]
+  hosts: control_plane[0]
   gather_facts: false
   tasks:
     - name: Update the root application

@@ -1,6 +1,6 @@
 {{- range $name, $app := .Values.global.apps }}
 {{- with $app.kafka }}
-{{- $key := printf "%s/kafka/%s" $.Values.global.cluster $name }}
+{{- $key := printf "kafka/%s" $name }}
 ---
 {{ include "lib.generated" (dict "name" (printf "kafka-user-%s" $name) "namespace" $.Release.Namespace "key" $key) }}
 ---

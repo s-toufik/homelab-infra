@@ -1,16 +1,17 @@
-node-ip: {{ internal_ip }}
-advertise-address: {{ internal_ip }}
-flannel-iface: {{ internal_interface }}
+node-ip: {{ tailscale_ip }}
+flannel-iface: tailscale0
+protect-kernel-defaults: true
+{% if k3s_server %}
+advertise-address: {{ tailscale_ip }}
 cluster-init: true
+node-taint:
+  - node-role.kubernetes.io/control-plane:NoSchedule
 disable:
 {% for component in k3s_disabled_components %}
   - {{ component }}
 {% endfor %}
 secrets-encryption: true
-protect-kernel-defaults: true
 write-kubeconfig-mode: "0600"
-node-label:
-  - homelab/cluster={{ cluster_role }}
 kube-apiserver-arg:
   - admission-control-config-file=/etc/rancher/k3s/pod-security.yaml
   - audit-policy-file=/etc/rancher/k3s/audit-policy.yaml
@@ -18,7 +19,6 @@ kube-apiserver-arg:
   - audit-log-maxage=30
   - audit-log-maxbackup=10
   - audit-log-maxsize=100
-etcd-expose-metrics: true
 etcd-snapshot-schedule-cron: "{{ k3s_snapshot_schedule }}"
 etcd-snapshot-retention: {{ k3s_snapshot_retention }}
 etcd-snapshot-compress: true
@@ -26,6 +26,10 @@ etcd-s3: true
 etcd-s3-endpoint: {{ internal_ip }}:{{ garage_s3_port }}
 etcd-s3-insecure: true
 etcd-s3-region: garage
-etcd-s3-bucket: etcd-{{ cluster_role }}
+etcd-s3-bucket: etcd
 etcd-s3-access-key: {{ k3s_backup_key.json.accessKeyId }}
 etcd-s3-secret-key: {{ k3s_backup_key.json.secretAccessKey }}
+{% else %}
+server: https://{{ k3s_server_address.stdout_lines | first }}:6443
+token: {{ k3s_token.content | b64decode | trim }}
+{% endif %}

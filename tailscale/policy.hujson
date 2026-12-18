@@ -1,55 +1,41 @@
 {
 	"tagOwners": {
-		"tag:server":           ["autogroup:admin"],
-		"tag:k8s-operator":     ["autogroup:admin"],
-		"tag:hub-api":          ["tag:k8s-operator"],
-		"tag:workloads-api":    ["tag:k8s-operator"],
-		"tag:hub-egress":       ["tag:k8s-operator"],
-		"tag:workloads-egress": ["tag:k8s-operator"],
-		"tag:k8s-ingress":      ["tag:k8s-operator"],
-		"tag:hub-telemetry":    ["tag:k8s-operator"],
+		"tag:server":       ["autogroup:admin"],
+		"tag:k8s-operator": ["autogroup:admin"],
+		"tag:k8s-api":      ["tag:k8s-operator"],
+		"tag:k8s-ingress":  ["tag:k8s-operator"],
 	},
 
 	"autoApprovers": {
 		"services": {
-			"tag:k8s-ingress":   ["tag:k8s-ingress"],
-			"tag:hub-telemetry": ["tag:hub-telemetry"],
-			"tag:hub-api":       ["tag:hub-api"],
-			"tag:workloads-api": ["tag:workloads-api"],
+			"tag:k8s-ingress": ["tag:k8s-ingress"],
+			"tag:k8s-api":     ["tag:k8s-api"],
 		},
 	},
 
 	"grants": [
 		{
 			"src": ["autogroup:admin"],
-			"dst": ["tag:hub-api", "tag:workloads-api"],
+			"dst": ["tag:k8s-api"],
 			"ip":  ["tcp:443"],
 			"app": {
 				"tailscale.com/cap/kubernetes": [{"impersonate": {"groups": ["system:masters"]}}],
 			},
 		},
 		{
-			"src": ["tag:hub-egress"],
-			"dst": ["tag:workloads-api"],
-			"ip":  ["tcp:443"],
-			"app": {
-				"tailscale.com/cap/kubernetes": [{"impersonate": {"groups": ["homelab:argocd"]}}],
-			},
-		},
-		{
-			"src": ["autogroup:member", "tag:hub-egress", "tag:workloads-egress"],
+			"src": ["autogroup:member"],
 			"dst": ["tag:k8s-ingress"],
-			"ip":  ["tcp:443"],
+			"ip":  ["tcp:443", "tcp:80"],
 		},
 		{
-			"src": ["tag:workloads-egress"],
-			"dst": ["tag:hub-telemetry"],
+			"src": ["tag:server"],
+			"dst": ["tag:k8s-ingress"],
 			"ip":  ["tcp:443"],
 		},
 		{
 			"src": ["tag:server"],
 			"dst": ["tag:server"],
-			"ip":  ["tcp:3901"],
+			"ip":  ["tcp:6443", "tcp:10250", "udp:8472", "tcp:9100", "tcp:3901"],
 		},
 		{
 			"src": ["autogroup:admin"],
@@ -69,19 +55,13 @@
 
 	"tests": [
 		{
-			"src":    "tag:hub-egress",
-			"accept": ["tag:workloads-api:443", "tag:k8s-ingress:443"],
-			"deny":   ["tag:hub-api:443", "tag:hub-telemetry:443", "tag:server:3901", "tag:server:22"],
-		},
-		{
-			"src":    "tag:workloads-egress",
-			"accept": ["tag:k8s-ingress:443", "tag:hub-telemetry:443"],
-			"deny":   ["tag:hub-api:443", "tag:workloads-api:443", "tag:server:22"],
-		},
-		{
 			"src":    "tag:server",
-			"accept": ["tag:server:3901"],
-			"deny":   ["tag:k8s-ingress:443", "tag:workloads-api:443"],
+			"accept": ["tag:server:6443", "tag:server:10250", "tag:server:3901", "tag:k8s-ingress:443"],
+			"deny":   ["tag:server:22", "tag:k8s-api:443", "tag:k8s-ingress:80"],
+		},
+		{
+			"src":    "tag:k8s-ingress",
+			"deny":   ["tag:server:6443", "tag:server:22", "tag:k8s-api:443"],
 		},
 	],
 }
