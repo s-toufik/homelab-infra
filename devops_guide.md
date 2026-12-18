@@ -483,17 +483,18 @@ A rebuilt control plane is a new cluster: follow [Reset the homelab](#reset-the-
 
 ## Manage accounts
 
-1. Create an account. `GROUP` is `homelab-users` or `homelab-admins`:
+1. Create an account. `GROUP` is `homelab-users` or `homelab-admins`. The first password needs 12 characters or more:
 
    ```bash
    make user-add USER=<name> GROUP=homelab-users
    ```
 
    ```bash
-   kubectl --context homelab -n identity exec -it deploy/keycloak -- sh -c 'kc=/opt/keycloak/bin/kcadm.sh; $kc config credentials --server http://localhost:8080 --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" && $kc create users -r homelab -s username=<name> -s enabled=true -s "groups=[\"homelab-users\"]" -s "requiredActions=[\"UPDATE_PASSWORD\",\"CONFIGURE_TOTP\"]" && $kc set-password -r homelab --username <name> --temporary'
+   read -rsp "first password for <name>: " password; echo
+   PASSWORD="$password" NAME=<name> GROUP=homelab-users yq -n -o=json '{"username": strenv(NAME), "enabled": true, "groups": [strenv(GROUP)], "requiredActions": ["UPDATE_PASSWORD", "CONFIGURE_TOTP"], "credentials": [{"type": "password", "value": strenv(PASSWORD), "temporary": true}]}' | kubectl --context homelab -n identity exec -i deploy/keycloak -- sh -ec 'kc=/opt/keycloak/bin/kcadm.sh; $kc config credentials --server http://localhost:8080 --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD"; $kc create users -r homelab -f -'
    ```
 
-2. Give the person the temporary password. At first sign-in on `https://homelab.<tailnet>`, they set their own password and TOTP.
+2. Give the person the temporary password. At first sign-in on `https://homelab.<tailnet>` or `https://keycloak.<tailnet>/realms/homelab/account`, they set their own password and TOTP.
 3. Disable an account:
 
    ```bash
@@ -501,7 +502,17 @@ A rebuilt control plane is a new cluster: follow [Reset the homelab](#reset-the-
    ```
 
    ```bash
-   kubectl --context homelab -n identity exec deploy/keycloak -- sh -c 'kc=/opt/keycloak/bin/kcadm.sh; $kc config credentials --server http://localhost:8080 --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" && id=$($kc get users -r homelab -q exact=true -q username=<name> --fields id --format csv --noquotes) && $kc update users/$id -r homelab -s enabled=false'
+   kubectl --context homelab -n identity exec deploy/keycloak -- sh -ec 'kc=/opt/keycloak/bin/kcadm.sh; $kc config credentials --server http://localhost:8080 --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD"; id=$($kc get users -r homelab -q exact=true -q username=<name> --fields id --format csv --noquotes); $kc update users/$id -r homelab -s enabled=false'
+   ```
+
+4. Delete an account created by mistake:
+
+   ```bash
+   make user-delete USER=<name>
+   ```
+
+   ```bash
+   kubectl --context homelab -n identity exec deploy/keycloak -- sh -ec 'kc=/opt/keycloak/bin/kcadm.sh; $kc config credentials --server http://localhost:8080 --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD"; id=$($kc get users -r homelab -q exact=true -q username=<name> --fields id --format csv --noquotes); $kc delete users/$id -r homelab'
    ```
 
 ## Manage secrets
@@ -931,6 +942,7 @@ A rebuilt control plane is a new cluster: follow [Reset the homelab](#reset-the-
 | `ExternalSecret` fails | `kubectl --context homelab -n <ns> get externalsecret <name> -o jsonpath='{.status.conditions[0].message}'` | Store the path in OpenBao, then force a sync |
 | `PushSecret` fails with 403 | `kubectl --context homelab -n external-secrets logs deploy/external-secrets` | Apply the OpenBao policies: `make openbao` |
 | The secret store is not ready | `kubectl --context homelab get clustersecretstore openbao` | OpenBao must be initialised and configured: `make openbao` |
+| `Invalid username or password` on Keycloak | The address bar shows `/admin/master/` | Sign in at `https://keycloak.<tailnet>/realms/homelab/account` or on the portal |
 | OpenBao is sealed | `BAO_ADDR=https://bao.<tailnet> bao status` | Check the Secret `openbao-seal` in `openbao`; restart `openbao-0` |
 | PostgreSQL never starts, `Permission denied` on stop | `dmesg \| grep 'apparmor="DENIED"'` on the node | k3s must ship a containerd with the stacked AppArmor fix: [Upgrade k3s](#upgrade-k3s), then reboot |
 | A node is `NotReady` | `ssh root@<server>.<tailnet> journalctl -u k3s -n 100` | Check `tailscale status` on it; `make servers LIMIT=<server>` |
