@@ -9,10 +9,12 @@ all:
     control_plane:
       hosts:
         server-1:
+          ansible_host: server-1.example.ts.net
           power_profile: minipc
           garage_capacity: 60G
     workers:
       hosts:
         worker-1:
+          ansible_host: worker-1.example.ts.net
           power_profile: laptop
           garage_capacity: 200G

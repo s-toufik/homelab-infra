@@ -42,6 +42,13 @@
   when: k3s_server
   no_log: true
 
+- name: Wait for the join token of the control plane
+  ansible.builtin.wait_for:
+    path: /var/lib/rancher/k3s/server/token
+    timeout: 300
+  delegate_to: "{{ cluster_server }}"
+  when: not k3s_server
+
 - name: Read the join token of the control plane
   ansible.builtin.slurp:
     src: /var/lib/rancher/k3s/server/token
@@ -83,15 +90,15 @@
     mode: "0644"
   notify: Restart k3s
 
+- name: Apply the k3s changes now
+  ansible.builtin.meta: flush_handlers
+
 - name: Start k3s at boot
   ansible.builtin.systemd_service:
     name: k3s
     enabled: true
     state: started
     daemon_reload: true
-
-- name: Apply the k3s changes now
-  ansible.builtin.meta: flush_handlers
 
 - name: Wait for the node to be ready
   ansible.builtin.command: >-

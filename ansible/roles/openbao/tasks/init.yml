@@ -1,37 +1,29 @@
 - name: Read the OpenBao status
-  kubernetes.core.k8s_exec:
-    kubeconfig: "{{ cluster_kubeconfig }}"
-    namespace: "{{ openbao_namespace }}"
-    pod: "{{ openbao_pod }}"
-    command: bao status -format=json
+  ansible.builtin.command: kubectl -n {{ openbao_namespace }} exec {{ openbao_pod }} -- bao status -format=json
   register: openbao_status
   delegate_to: "{{ cluster_server }}"
+  changed_when: false
   failed_when: openbao_status.stdout | length == 0
 
 - name: Initialise OpenBao
   when: not (openbao_status.stdout | from_json).initialized
   block:
     - name: Run the initialisation
-      kubernetes.core.k8s_exec:
-        kubeconfig: "{{ cluster_kubeconfig }}"
-        namespace: "{{ openbao_namespace }}"
-        pod: "{{ openbao_pod }}"
-        command: >-
-          bao operator init -format=json
-          -recovery-shares={{ openbao_recovery_shares }}
-          -recovery-threshold={{ openbao_recovery_threshold }}
+      ansible.builtin.command: >-
+        kubectl -n {{ openbao_namespace }} exec {{ openbao_pod }} --
+        bao operator init -format=json
+        -recovery-shares={{ openbao_recovery_shares }}
+        -recovery-threshold={{ openbao_recovery_threshold }}
       register: openbao_init
       delegate_to: "{{ cluster_server }}"
+      changed_when: true
       no_log: true
 
     - name: Read the seal key
-      kubernetes.core.k8s_info:
-        kubeconfig: "{{ cluster_kubeconfig }}"
-        kind: Secret
-        namespace: "{{ openbao_namespace }}"
-        name: openbao-seal
+      ansible.builtin.command: kubectl -n {{ openbao_namespace }} get secret openbao-seal -o jsonpath={.data.key}
       register: openbao_seal
       delegate_to: "{{ cluster_server }}"
+      changed_when: false
       no_log: true
 
     - name: Create the folder of the recovery material
@@ -45,7 +37,7 @@
         dest: "{{ openbao_init_file }}"
         content: >-
           {{ (openbao_init.stdout | from_json)
-             | combine({'seal_key_base64': openbao_seal.resources[0].data.key}) | to_nice_json }}
+             | combine({'seal_key_base64': openbao_seal.stdout}) | to_nice_json }}
         mode: "0600"
       no_log: true
 

@@ -7,7 +7,7 @@
 
 - name: Read the backup keys
   ansible.builtin.uri:
-    url: "http://{{ internal_ip }}:3903/v2/GetKeyInfo?search={{ item.key }}&showSecretKey=true"
+    url: "{{ garage_admin_url }}/v2/GetKeyInfo?search={{ item.key }}&showSecretKey=true"
     headers:
       Authorization: >-
         Bearer {{ openbao_garage_config.content | b64decode

@@ -1,8 +1,0 @@
-server:
-  ingress:
-    hosts:
-      - host: bao.{{ .site.tailnet }}
-        paths: []
-    tls:
-      - hosts:
-          - bao.{{ .site.tailnet }}
