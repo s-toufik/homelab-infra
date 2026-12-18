@@ -27,6 +27,42 @@ API_VERSIONS = (
 )
 
 
+class ManifestLoader(yaml.SafeLoader):
+    pass
+
+
+ManifestLoader.add_constructor(
+    "tag:yaml.org,2002:value", yaml.SafeLoader.construct_scalar
+)
+
+
+class ManifestDumper(yaml.SafeDumper):
+    def ignore_aliases(self, data: Any) -> bool:
+        return True
+
+    def represent_text(self, data: str) -> yaml.ScalarNode:
+        return self.represent_scalar(
+            "tag:yaml.org,2002:str", data, style="|" if "\n" in data else None
+        )
+
+
+ManifestDumper.add_representer(str, ManifestDumper.represent_text)
+
+
+def portable(rendered: str) -> str:
+    return yaml.dump_all(
+        [
+            document
+            for document in yaml.load_all(rendered, Loader=ManifestLoader)
+            if document
+        ],
+        Dumper=ManifestDumper,
+        sort_keys=False,
+        explicit_start=True,
+        width=1_000_000,
+    )
+
+
 @dataclass(frozen=True)
 class Application:
     name: str
@@ -128,7 +164,7 @@ class Renderer:
         with tempfile.NamedTemporaryFile("w", suffix=".yaml") as values:
             yaml.safe_dump(application.values, values)
             values.flush()
-            return self._helm.run(
+            rendered = self._helm.run(
                 "template",
                 application.release,
                 *self._chart(application),
@@ -145,6 +181,7 @@ class Renderer:
                 "-f",
                 values.name,
             )
+        return portable(rendered)
 
     def _chart(self, application: Application) -> list[str]:
         source = application.source
