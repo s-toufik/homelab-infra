@@ -80,8 +80,9 @@ automated:
 syncOptions:
   - ServerSideApply=true
   - RespectIgnoreDifferences=true
+  - SkipDryRunOnMissingResource=true
 retry:
-  limit: 10
+  limit: -1
   backoff:
     duration: 10s
     factor: 2

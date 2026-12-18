@@ -23,6 +23,7 @@ server:
     ingressClassName: tailscale
     annotations:
       tailscale.com/proxy-group: ingress
+      tailscale.com/tags: tag:k8s-ingress
     hosts:
       - host: bao
         paths: []
