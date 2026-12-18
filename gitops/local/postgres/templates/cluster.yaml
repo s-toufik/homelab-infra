@@ -17,11 +17,15 @@ spec:
       {{- toYaml .Values.parameters | nindent 6 }}
   monitoring:
     enablePodMonitor: true
+  {{- if .Values.restore.enabled }}
+  {{- include "postgres.recovery" . | nindent 2 }}
+  {{- end }}
   plugins:
     - name: barman-cloud.cloudnative-pg.io
       isWALArchiver: true
       parameters:
         barmanObjectName: garage
+        serverName: {{ .Values.backup.serverName }}
   managed:
     roles:
       {{- range $consumers }}
