@@ -67,6 +67,13 @@ server:
 
         service_registration "kubernetes" {}
 
+        audit "file" "stdout" {
+          options {
+            file_path = "stdout"
+            log_raw = "false"
+          }
+        }
+
         telemetry {
           prometheus_retention_time = "30s"
           disable_hostname = true
