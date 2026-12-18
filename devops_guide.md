@@ -19,6 +19,7 @@ Every job as numbered steps. Each `make` command is followed by the raw commands
 - [Connect to a database](#connect-to-a-database)
 - [Read a Kafka topic](#read-a-kafka-topic)
 - [Check the backups](#check-the-backups)
+- [Restore PostgreSQL](#restore-postgresql)
 - [Restore OpenBao](#restore-openbao)
 - [Restore etcd](#restore-etcd)
 - [Reset the homelab](#reset-the-homelab)
@@ -290,7 +291,7 @@ A snapshot deploys the same way, with `VERSION=<X.Y.Z-snapshot.N>`.
    gh workflow run promote.yml -R <owner>/homelab-infra -f app=<chart> -f version=<previous X.Y.Z>
    ```
 
-2. If the previous version needs an older database schema, restore the database first.
+2. If the previous version needs an older database schema, [restore PostgreSQL](#restore-postgresql) first.
 
 ## Change the platform
 
@@ -482,17 +483,18 @@ A rebuilt control plane is a new cluster: follow [Reset the homelab](#reset-the-
 
 ## Manage accounts
 
-1. Create an account. `GROUP` is `homelab-users` or `homelab-admins`:
+1. Create an account. `GROUP` is `homelab-users` or `homelab-admins`. The first password needs 12 characters or more:
 
    ```bash
    make user-add USER=<name> GROUP=homelab-users
    ```
 
    ```bash
-   kubectl --context homelab -n identity exec -it deploy/keycloak -- sh -c 'kc=/opt/keycloak/bin/kcadm.sh; $kc config credentials --server http://localhost:8080 --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" && $kc create users -r homelab -s username=<name> -s enabled=true -s "groups=[\"homelab-users\"]" -s "requiredActions=[\"UPDATE_PASSWORD\",\"CONFIGURE_TOTP\"]" && $kc set-password -r homelab --username <name> --temporary'
+   read -rsp "first password for <name>: " password; echo
+   PASSWORD="$password" NAME=<name> GROUP=homelab-users yq -n -o=json '{"username": strenv(NAME), "enabled": true, "groups": [strenv(GROUP)], "requiredActions": ["UPDATE_PASSWORD", "CONFIGURE_TOTP"], "credentials": [{"type": "password", "value": strenv(PASSWORD), "temporary": true}]}' | kubectl --context homelab -n identity exec -i deploy/keycloak -- sh -ec 'kc=/opt/keycloak/bin/kcadm.sh; $kc config credentials --server http://localhost:8080 --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD"; $kc create users -r homelab -f -'
    ```
 
-2. Give the person the temporary password. At first sign-in on `https://homelab.<tailnet>`, they set their own password and TOTP.
+2. Give the person the temporary password. At first sign-in on `https://homelab.<tailnet>` or `https://keycloak.<tailnet>/realms/homelab/account`, they set their own password and TOTP.
 3. Disable an account:
 
    ```bash
@@ -500,7 +502,17 @@ A rebuilt control plane is a new cluster: follow [Reset the homelab](#reset-the-
    ```
 
    ```bash
-   kubectl --context homelab -n identity exec deploy/keycloak -- sh -c 'kc=/opt/keycloak/bin/kcadm.sh; $kc config credentials --server http://localhost:8080 --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD" && id=$($kc get users -r homelab -q exact=true -q username=<name> --fields id --format csv --noquotes) && $kc update users/$id -r homelab -s enabled=false'
+   kubectl --context homelab -n identity exec deploy/keycloak -- sh -ec 'kc=/opt/keycloak/bin/kcadm.sh; $kc config credentials --server http://localhost:8080 --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD"; id=$($kc get users -r homelab -q exact=true -q username=<name> --fields id --format csv --noquotes); $kc update users/$id -r homelab -s enabled=false'
+   ```
+
+4. Delete an account created by mistake:
+
+   ```bash
+   make user-delete USER=<name>
+   ```
+
+   ```bash
+   kubectl --context homelab -n identity exec deploy/keycloak -- sh -ec 'kc=/opt/keycloak/bin/kcadm.sh; $kc config credentials --server http://localhost:8080 --realm master --user "$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$KC_BOOTSTRAP_ADMIN_PASSWORD"; id=$($kc get users -r homelab -q exact=true -q username=<name> --fields id --format csv --noquotes); $kc delete users/$id -r homelab'
    ```
 
 ## Manage secrets
@@ -635,6 +647,160 @@ A rebuilt control plane is a new cluster: follow [Reset the homelab](#reset-the-
    ```bash
    ssh root@<control-plane>.<tailnet> k3s etcd-snapshot list
    ```
+
+## Restore PostgreSQL
+
+1. List the backups and note the `ID` of the one to restore:
+
+   ```bash
+   kubectl --context homelab -n databases get backups -o custom-columns='NAME:.metadata.name,PHASE:.status.phase,ID:.status.backupId,STOPPED:.status.stoppedAt'
+   ```
+
+2. Note the folder the cluster writes to now, `<folder>`:
+
+   ```bash
+   kubectl --context homelab -n databases get cluster postgres -o jsonpath='{.spec.plugins[0].parameters.serverName}'
+   ```
+
+3. Branch from the newest release:
+
+   ```bash
+   git fetch --tags && git switch -c fix/postgres-restore "$(git tag --list 'v*' --sort=-v:refname | head -1)"
+   ```
+
+4. In `gitops/local/postgres/values.yaml`, set a new folder and the backup to restore:
+
+   ```yaml
+   backup:
+     serverName: <new folder>
+   restore:
+     enabled: true
+     serverName: <folder>
+     backupID: "<ID>"
+   ```
+
+   To restore a moment instead, set `targetTime: "<YYYY-MM-DDTHH:MM:SSZ>"` and leave `backupID` empty. To restore everything archived, leave both empty.
+
+5. Run every check:
+
+   ```bash
+   make check
+   ```
+
+   ```bash
+   make lint && make render && kubeconform -strict -summary -kubernetes-version 1.37.0 -ignore-missing-schemas -schema-location default -schema-location 'https://raw.githubusercontent.com/datreeio/CRDs-catalog/main/{{.Group}}/{{.ResourceKind}}_{{.ResourceAPIVersion}}.json' .cache/render && uv run python tools/policy.py tailscale/policy.hujson
+   ```
+
+6. Commit and push:
+
+   ```bash
+   git commit -am "fix(postgres): restore <ID>" && git push -u origin fix/postgres-restore
+   ```
+
+7. Pause Argo CD for PostgreSQL:
+
+   ```bash
+   kubectl --context homelab -n argocd annotate application postgres argocd.argoproj.io/skip-reconcile=true
+   ```
+
+8. Delete the cluster:
+
+   ```bash
+   kubectl --context homelab -n databases delete cluster postgres
+   ```
+
+9. Check that its volume `postgres-1` is gone:
+
+   ```bash
+   kubectl --context homelab -n databases get pvc
+   ```
+
+10. Deploy the branch:
+
+    ```bash
+    make pin VERSION=fix/postgres-restore
+    ```
+
+    ```bash
+    cd ansible && uv run ansible-playbook playbooks/pin.yml -e 'cluster_bootstrap_revision=fix/postgres-restore'
+    ```
+
+11. Wait until the `postgres` application shows `fix/postgres-restore` and `skip-reconcile` is still `true`:
+
+    ```bash
+    kubectl --context homelab -n argocd get application postgres -o jsonpath='{.spec.source.targetRevision} {.metadata.annotations.argocd\.argoproj\.io/skip-reconcile}{"\n"}'
+    ```
+
+12. Resume Argo CD for PostgreSQL:
+
+    ```bash
+    kubectl --context homelab -n argocd annotate application postgres argocd.argoproj.io/skip-reconcile-
+    ```
+
+13. Wait until the cluster is `Cluster in healthy state`:
+
+    ```bash
+    kubectl --context homelab -n databases get cluster postgres -w
+    ```
+
+14. Check the databases:
+
+    ```bash
+    kubectl --context homelab -n databases exec -it postgres-1 -c postgres -- psql -c '\l'
+    ```
+
+15. Take a backup now, as in step 2 of [Check the backups](#check-the-backups).
+16. In `gitops/local/postgres/values.yaml`, set `restore.enabled: false` and keep `backup.serverName: <new folder>`. Commit and push:
+
+    ```bash
+    git commit -am "fix(postgres): end the restore" && git push
+    ```
+
+17. Open a pull request to develop and merge it when CI passes:
+
+    ```bash
+    gh pr create --base develop --head fix/postgres-restore
+    ```
+
+18. Release, following step 8 of [Change the platform](#change-the-platform).
+19. Follow the newest release again:
+
+    ```bash
+    make unpin
+    ```
+
+    ```bash
+    cd ansible && uv run ansible-playbook playbooks/pin.yml -e 'cluster_bootstrap_revision=*'
+    ```
+
+20. Once `<new folder>` holds 30 days of backups, write the pod that deletes `<folder>` to `/tmp/purge-pod.json`. Use the node-local Garage address from `garage_s3_port` and `internal_ip` in the inventory:
+
+    ```bash
+    cat > /tmp/purge-pod.json <<'JSON'
+    {"spec":{"securityContext":{"runAsNonRoot":true,"runAsUser":65534,"seccompProfile":{"type":"RuntimeDefault"}},
+    "containers":[{"name":"purge","image":"docker.io/rclone/rclone:1.76.1","command":["rclone","purge","garage:postgres/<folder>"],
+    "env":[{"name":"RCLONE_CONFIG_GARAGE_TYPE","value":"s3"},{"name":"RCLONE_CONFIG_GARAGE_PROVIDER","value":"Other"},
+    {"name":"RCLONE_CONFIG_GARAGE_ENDPOINT","value":"http://<internal-ip>:3900"},{"name":"RCLONE_CONFIG_GARAGE_REGION","value":"garage"},
+    {"name":"RCLONE_CONFIG_GARAGE_FORCE_PATH_STYLE","value":"true"},{"name":"HOME","value":"/tmp"},
+    {"name":"RCLONE_CONFIG_GARAGE_ACCESS_KEY_ID","valueFrom":{"secretKeyRef":{"name":"postgres-backup-s3","key":"accessKeyId"}}},
+    {"name":"RCLONE_CONFIG_GARAGE_SECRET_ACCESS_KEY","valueFrom":{"secretKeyRef":{"name":"postgres-backup-s3","key":"secretAccessKey"}}}],
+    "securityContext":{"allowPrivilegeEscalation":false,"capabilities":{"drop":["ALL"]}}}]}}
+    JSON
+    ```
+
+21. Run it, read its log, and remove it:
+
+    ```bash
+    kubectl --context homelab -n databases run purge --restart=Never --image=docker.io/rclone/rclone:1.76.1 --overrides="$(cat /tmp/purge-pod.json)"
+    ```
+
+    ```bash
+    kubectl --context homelab -n databases logs -f purge
+    ```
+
+    ```bash
+    kubectl --context homelab -n databases delete pod purge
+    ```
 
 ## Restore OpenBao
 
@@ -776,6 +942,7 @@ A rebuilt control plane is a new cluster: follow [Reset the homelab](#reset-the-
 | `ExternalSecret` fails | `kubectl --context homelab -n <ns> get externalsecret <name> -o jsonpath='{.status.conditions[0].message}'` | Store the path in OpenBao, then force a sync |
 | `PushSecret` fails with 403 | `kubectl --context homelab -n external-secrets logs deploy/external-secrets` | Apply the OpenBao policies: `make openbao` |
 | The secret store is not ready | `kubectl --context homelab get clustersecretstore openbao` | OpenBao must be initialised and configured: `make openbao` |
+| `Invalid username or password` on Keycloak | The address bar shows `/admin/master/` | Sign in at `https://keycloak.<tailnet>/realms/homelab/account` or on the portal |
 | OpenBao is sealed | `BAO_ADDR=https://bao.<tailnet> bao status` | Check the Secret `openbao-seal` in `openbao`; restart `openbao-0` |
 | PostgreSQL never starts, `Permission denied` on stop | `dmesg \| grep 'apparmor="DENIED"'` on the node | k3s must ship a containerd with the stacked AppArmor fix: [Upgrade k3s](#upgrade-k3s), then reboot |
 | A node is `NotReady` | `ssh root@<server>.<tailnet> journalctl -u k3s -n 100` | Check `tailscale status` on it; `make servers LIMIT=<server>` |

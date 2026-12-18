@@ -14,7 +14,13 @@ backup:
   retention: 30d
   endpoint: http://10.250.0.1:3900
   bucket: postgres
+  serverName: postgres
   secretKey: garage/cnpg
+restore:
+  enabled: false
+  serverName: postgres
+  backupID: ""
+  targetTime: ""
 databases:
   - name: keycloak
     namespace: identity

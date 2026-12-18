@@ -46,7 +46,8 @@ One server is the **control plane**: it runs the cluster, delivery, secrets and 
 | `https://homelab.<tailnet>` | the portal: homelab-ui at `/`, each app's API under `/api/…` | every tailnet member, then a Keycloak account |
 | `https://argocd.<tailnet>` | Argo CD | Keycloak, group `homelab-admins` |
 | `https://grafana.<tailnet>` | Grafana | Keycloak: `homelab-admins` as Admin, everyone else as Viewer |
-| `https://keycloak.<tailnet>` | Keycloak, realm `homelab` | every tailnet member |
+| `https://keycloak.<tailnet>/realms/homelab/account` | your account: password, TOTP, sessions | every tailnet member, then a Keycloak account |
+| `https://keycloak.<tailnet>` | Keycloak's admin console, realm `master` | the bootstrap administrator, `keycloak/admin` in OpenBao |
 | `https://bao.<tailnet>` | OpenBao UI and API | Keycloak, group `homelab-admins` |
 | `homelab-api.<tailnet>` | Kubernetes API | tailnet admins, as cluster admin |
 
@@ -94,8 +95,9 @@ make deps ──► make servers ──► make bootstrap ──► make kubecon
 | `make login` | signs you in to OpenBao with Keycloak |
 | `make secret-set SECRET=<path> KEYS="<key> …"` | stores secret values, asking each one without echo |
 | `make secret-rotate SECRET=<path> [KEY=<key>]` | gives a key a new random value |
-| `make user-add USER=<name> GROUP=<homelab-users\|homelab-admins>` | creates a Keycloak account with a temporary password |
+| `make user-add USER=<name> GROUP=<homelab-users\|homelab-admins>` | creates a Keycloak account with a temporary password of 12 characters or more; a refused password creates nothing |
 | `make user-disable USER=<name>` | disables an account |
+| `make user-delete USER=<name>` | deletes an account created by mistake |
 | `make kafka-consume TOPIC=<topic> APP=<app>` | prints a topic's messages, read with an app's credentials |
 | `make check` | every check CI runs |
 
@@ -308,6 +310,10 @@ Keycloak's realm `homelab` is rendered from the apps registry:
 
 New accounts must change their first password and set up TOTP. Sessions last eight hours.
 
+Accounts live in the realm `homelab`: they sign in on the portal or at `https://keycloak.<tailnet>/realms/homelab/account`. The bare `https://keycloak.<tailnet>` opens the admin console of the realm `master`, where only the bootstrap administrator exists.
+
+`make user-add` sends the account and its temporary password to Keycloak in one request, on standard input. Keycloak applies the realm's password policy (12 characters or more, not the username, none of the last 5) and creates nothing when it refuses the password.
+
 ### Data and backups
 
 | Data | Lives on | Backed up to Garage | When | Kept |
@@ -318,6 +324,27 @@ New accounts must change their first password and set up TOTP. Sessions last eig
 | Kafka | worker | not backed up: topics are a transport, not a record | | |
 
 Garage runs on both servers with a replication factor of 2, so every bucket is on both disks.
+
+PostgreSQL writes to a folder of its bucket, named by `backup.serverName` in `gitops/local/postgres/values.yaml`. A restore is a values change: with `restore.enabled`, the chart bootstraps the Cluster from a folder instead of an empty `initdb`, and the restored Cluster writes to a new one.
+
+```text
+ bucket postgres
+ ├── <folder>/       ── base backup + WAL up to the target ──► Cluster postgres (bootstrap.recovery)
+ └── <new folder>/   ◄── WAL and daily backups ─────────────────────────┘
+```
+
+| Value | Means |
+|---|---|
+| `backup.serverName` | the folder the Cluster writes its WAL and backups to |
+| `restore.enabled` | bootstrap the Cluster from the bucket; a Cluster that already exists ignores it |
+| `restore.serverName` | the folder to read; it must differ from `backup.serverName` |
+| `restore.backupID` | restore exactly that backup, the `ID` column of `kubectl get backups` |
+| `restore.targetTime` | restore that moment, in RFC 3339; with neither, everything archived is restored |
+
+- CloudNativePG refuses to write to a folder that holds another cluster's WAL, so each restore starts a new folder. Retention no longer prunes the old one, which is deleted by hand once the new one holds 30 days of backups.
+- The Cluster keeps its name, so `postgres-rw`, the consumers' Secrets and their passwords stay the same. The new Cluster sets every role's password again from its `role-<consumer>` Secret, so the passwords are the ones in OpenBao, not the ones in the backup.
+- Every database comes back to the same moment, Keycloak's included.
+- The steps are in the DevOps guide, "Restore PostgreSQL".
 
 ### Observability
 

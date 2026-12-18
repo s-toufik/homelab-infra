@@ -8,6 +8,15 @@ OWNER = $(shell yq '.all.vars.site.registry' $(INVENTORY) | cut -d/ -f2)
 REGISTRY = ghcr.io/$(shell git remote get-url origin | sed -E 's|^.*github\.com[:/]([^/]+)/.*$$|\1|' | tr '[:upper:]' '[:lower:]')
 BAO = BAO_ADDR=https://bao.$(TAILNET) bao
 PLAYBOOK = cd ansible && uv run ansible-playbook
+KEYCLOAK = kubectl --context homelab -n identity exec -i deploy/keycloak -- sh -ec
+KCADM_LOGIN = kc=/opt/keycloak/bin/kcadm.sh; cfg=/tmp/kcadm-$$$$.config; \
+	$$kc config credentials --config $$cfg --server http://localhost:8080 --realm master \
+	--user "$$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$$KC_BOOTSTRAP_ADMIN_PASSWORD"
+KCADM_USER_ID = id=$$($$kc get users --config $$cfg -r homelab -q exact=true -q username="$$1" --fields id --format csv --noquotes); \
+	test -n "$$id" || { echo "no account $$1" >&2; exit 1; }
+KEYCLOAK_USER = {"username": strenv(NAME), "enabled": true, "groups": [strenv(GROUP)], \
+	"requiredActions": ["UPDATE_PASSWORD", "CONFIGURE_TOTP"], \
+	"credentials": [{"type": "password", "value": strenv(PASSWORD), "temporary": true}]}
 LIMIT ?=
 REVISION ?= *
 KUBECONFORM = kubeconform -strict -summary -kubernetes-version 1.37.0 -ignore-missing-schemas \
@@ -77,27 +86,23 @@ secret-rotate: ## Give KEY (default password) at SECRET=<path> a new random valu
 	@$(BAO) kv patch -mount=kv $(SECRET) $(or $(KEY),password)="$$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 40)"
 
 .PHONY: user-add
-user-add: ## Create USER=<name> in GROUP=<homelab-users|homelab-admins>, asking a first password
+user-add: ## Create USER=<name> in GROUP=<homelab-users|homelab-admins>, asking a first password of 12 characters or more
 	@test -n "$(USER)" || { echo 'USER=<name> is required'; exit 1; }
 	@read -rsp "first password for $(USER): " password; echo; \
-	kubectl --context homelab -n identity exec -i deploy/keycloak -- sh -ec '\
-		kc="/opt/keycloak/bin/kcadm.sh"; cfg=/tmp/kcadm-$$$$.config; \
-		$$kc config credentials --config $$cfg --server http://localhost:8080 --realm master \
-			--user "$$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$$KC_BOOTSTRAP_ADMIN_PASSWORD"; \
-		$$kc create users --config $$cfg -r homelab -s username="$$1" -s enabled=true \
-			-s "groups=[\"$$2\"]" -s "requiredActions=[\"UPDATE_PASSWORD\",\"CONFIGURE_TOTP\"]"; \
-		$$kc set-password --config $$cfg -r homelab --username "$$1" --new-password "$$(cat)" --temporary' \
-		sh "$(USER)" "$(or $(GROUP),homelab-users)" <<<"$$password"
+	PASSWORD="$$password" NAME="$(USER)" GROUP="$(or $(GROUP),homelab-users)" yq -n -o=json '$(KEYCLOAK_USER)' | \
+	$(KEYCLOAK) '$(KCADM_LOGIN); $$kc create users --config $$cfg -r homelab -f -'
 
 .PHONY: user-disable
 user-disable: ## Disable USER=<name>
 	@test -n "$(USER)" || { echo 'USER=<name> is required'; exit 1; }
-	kubectl --context homelab -n identity exec deploy/keycloak -- sh -ec '\
-		kc="/opt/keycloak/bin/kcadm.sh"; cfg=/tmp/kcadm-$$$$.config; \
-		$$kc config credentials --config $$cfg --server http://localhost:8080 --realm master \
-			--user "$$KC_BOOTSTRAP_ADMIN_USERNAME" --password "$$KC_BOOTSTRAP_ADMIN_PASSWORD"; \
-		id=$$($$kc get users --config $$cfg -r homelab -q exact=true -q username="$$1" --fields id --format csv --noquotes); \
+	@$(KEYCLOAK) '$(KCADM_LOGIN); $(KCADM_USER_ID); \
 		$$kc update users/$$id --config $$cfg -r homelab -s enabled=false' sh "$(USER)"
+
+.PHONY: user-delete
+user-delete: ## Delete USER=<name>, an account created by mistake
+	@test -n "$(USER)" || { echo 'USER=<name> is required'; exit 1; }
+	@$(KEYCLOAK) '$(KCADM_LOGIN); $(KCADM_USER_ID); \
+		$$kc delete users/$$id --config $$cfg -r homelab' sh "$(USER)"
 
 .PHONY: kafka-consume
 kafka-consume: ## Print the messages of TOPIC=<topic>, read as the app APP=<app>
