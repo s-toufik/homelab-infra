@@ -46,7 +46,8 @@ One server is the **control plane**: it runs the cluster, delivery, secrets and 
 | `https://homelab.<tailnet>` | the portal: homelab-ui at `/`, each app's API under `/api/…` | every tailnet member, then a Keycloak account |
 | `https://argocd.<tailnet>` | Argo CD | Keycloak, group `homelab-admins` |
 | `https://grafana.<tailnet>` | Grafana | Keycloak: `homelab-admins` as Admin, everyone else as Viewer |
-| `https://keycloak.<tailnet>` | Keycloak, realm `homelab` | every tailnet member |
+| `https://keycloak.<tailnet>/realms/homelab/account` | your account: password, TOTP, sessions | every tailnet member, then a Keycloak account |
+| `https://keycloak.<tailnet>` | Keycloak's admin console, realm `master` | the bootstrap administrator, `keycloak/admin` in OpenBao |
 | `https://bao.<tailnet>` | OpenBao UI and API | Keycloak, group `homelab-admins` |
 | `homelab-api.<tailnet>` | Kubernetes API | tailnet admins, as cluster admin |
 
@@ -94,8 +95,9 @@ make deps ──► make servers ──► make bootstrap ──► make kubecon
 | `make login` | signs you in to OpenBao with Keycloak |
 | `make secret-set SECRET=<path> KEYS="<key> …"` | stores secret values, asking each one without echo |
 | `make secret-rotate SECRET=<path> [KEY=<key>]` | gives a key a new random value |
-| `make user-add USER=<name> GROUP=<homelab-users\|homelab-admins>` | creates a Keycloak account with a temporary password |
+| `make user-add USER=<name> GROUP=<homelab-users\|homelab-admins>` | creates a Keycloak account with a temporary password of 12 characters or more; a refused password creates nothing |
 | `make user-disable USER=<name>` | disables an account |
+| `make user-delete USER=<name>` | deletes an account created by mistake |
 | `make kafka-consume TOPIC=<topic> APP=<app>` | prints a topic's messages, read with an app's credentials |
 | `make check` | every check CI runs |
 
@@ -307,6 +309,10 @@ Keycloak's realm `homelab` is rendered from the apps registry:
 - the platform clients `argocd`, `grafana` and `openbao`.
 
 New accounts must change their first password and set up TOTP. Sessions last eight hours.
+
+Accounts live in the realm `homelab`: they sign in on the portal or at `https://keycloak.<tailnet>/realms/homelab/account`. The bare `https://keycloak.<tailnet>` opens the admin console of the realm `master`, where only the bootstrap administrator exists.
+
+`make user-add` sends the account and its temporary password to Keycloak in one request, on standard input. Keycloak applies the realm's password policy (12 characters or more, not the username, none of the last 5) and creates nothing when it refuses the password.
 
 ### Data and backups
 
