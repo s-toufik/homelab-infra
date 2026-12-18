@@ -1,5 +1,4 @@
 global:
-  cluster: workloads
   site:
     tailnet: example.ts.net
   namespaces:

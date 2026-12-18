@@ -39,10 +39,11 @@ jobs:
         with:
           fetch-depth: 0
           token: ${{ steps.token.outputs.token }}
-      - name: Tag the next patch version
+      - name: Tag the declared version, or the next patch
         run: |
+          declared="v$(sed -nE 's/^version = "([0-9]+\.[0-9]+\.[0-9]+)"$/\1/p' pyproject.toml)"
           latest="$(git tag --list 'v[0-9]*.[0-9]*.[0-9]*' --sort=-v:refname | grep -E '^v[0-9]+\.[0-9]+\.[0-9]+$' | head -1)"
-          if [ -z "$latest" ]; then next=v1.0.0; else
+          if [ -z "$latest" ] || [ "$(printf '%s\n%s\n' "$latest" "$declared" | sort -V | tail -1)" != "$latest" ]; then next="$declared"; else
             IFS=. read -r major minor patch <<<"${latest#v}"; next="v${major}.${minor}.$((patch + 1))"; fi
           git tag "$next" "$GITHUB_SHA"
           git push origin "$next"

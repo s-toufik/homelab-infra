@@ -2,7 +2,7 @@
 {{- range (include "postgres.consumers" . | fromJson).items }}
 {{- $role := .name | replace "-" "_" }}
 {{- $database := .connectTo | default $role }}
-{{- $key := printf "%s/postgres/%s" $.Values.global.cluster .name }}
+{{- $key := printf "postgres/%s" .name }}
 ---
 {{ include "lib.generated" (dict "name" (printf "role-%s" .name) "namespace" $.Release.Namespace "key" $key) }}
 ---

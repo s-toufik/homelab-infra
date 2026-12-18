@@ -1,5 +1,5 @@
 apiVersion: v2
 name: tailscale-config
-description: The tailnet devices of a cluster - ingress, egress, API server proxy and DNS
+description: The cluster's tailnet proxies (ingress, API server) and tailnet name resolution
 type: application
 version: 1.0.0

@@ -2,7 +2,7 @@
 Description=Lightweight Kubernetes
 Documentation=https://k3s.io
 Wants=network-online.target
-After=network-online.target garage.service
+After=network-online.target tailscaled.service garage.service
 
 [Service]
 Type=notify
@@ -17,7 +17,7 @@ Restart=always
 RestartSec=5s
 ExecStartPre=-/sbin/modprobe br_netfilter
 ExecStartPre=-/sbin/modprobe overlay
-ExecStart={{ k3s_binary }} server
+ExecStart={{ k3s_binary }} {{ 'server' if k3s_server else 'agent' }}
 
 [Install]
 WantedBy=multi-user.target

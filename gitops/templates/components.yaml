@@ -1,10 +1,9 @@
 {{- range $name, $component := .Values.components }}
-{{- range $cluster := $component.clusters }}
 ---
 apiVersion: argoproj.io/v1alpha1
 kind: Application
 metadata:
-  name: {{ $name }}-{{ $cluster }}
+  name: {{ $name }}
   namespace: argocd
   annotations:
     argocd.argoproj.io/sync-wave: {{ $component.wave | default 0 | quote }}
@@ -14,23 +13,21 @@ metadata:
   {{- end }}
   labels:
     homelab/kind: component
-    homelab/cluster: {{ $cluster }}
 spec:
   project: platform
   destination:
-    name: {{ $cluster }}
+    server: https://kubernetes.default.svc
     namespace: {{ $component.namespace }}
   source:
     {{- include "homelab.source" (dict "root" $ "name" $name "component" $component) | nindent 4 }}
     helm:
-      releaseName: {{ $component.release | default $name }}
+      releaseName: {{ $name }}
       valuesObject:
-        {{- include "homelab.values" (dict "root" $ "name" $name "component" $component "cluster" $cluster) | nindent 8 }}
+        {{- include "homelab.values" (dict "root" $ "name" $name "component" $component) | nindent 8 }}
   syncPolicy:
     {{- include "homelab.syncPolicy" . | nindent 4 }}
   {{- with $component.ignoreDifferences }}
   ignoreDifferences:
     {{- toYaml . | nindent 4 }}
   {{- end }}
-{{- end }}
 {{- end }}

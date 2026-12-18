@@ -66,7 +66,6 @@ def portable(rendered: str) -> str:
 @dataclass(frozen=True)
 class Application:
     name: str
-    cluster: str
     namespace: str
     source: dict[str, Any]
 
@@ -75,7 +74,6 @@ class Application:
         spec = manifest["spec"]
         return cls(
             name=manifest["metadata"]["name"],
-            cluster=spec["destination"]["name"],
             namespace=spec["destination"]["namespace"],
             source=spec["source"],
         )
@@ -199,22 +197,20 @@ def main() -> None:
     parser = argparse.ArgumentParser(prog="render")
     parser.add_argument("--site", type=Path, default=GITOPS / "site.example.yaml")
     parser.add_argument("--registry")
-    parser.add_argument("--cluster", action="append", default=[])
     parser.add_argument("--only", action="append", default=[])
     parser.add_argument("--output", type=Path, default=CACHE / "render")
     arguments = parser.parse_args()
 
+    shutil.rmtree(arguments.output, ignore_errors=True)
     renderer = Renderer(Helm(), arguments.site, arguments.registry)
     for application in renderer.applications():
-        if arguments.cluster and application.cluster not in arguments.cluster:
-            continue
         if arguments.only and application.name not in arguments.only:
             continue
-        target = arguments.output / application.cluster / f"{application.name}.yaml"
+        target = arguments.output / f"{application.name}.yaml"
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(renderer.manifests(application))
         print(target.relative_to(ROOT) if target.is_relative_to(ROOT) else target)
-    if not arguments.cluster and not arguments.only:
+    if not arguments.only:
         target = arguments.output / "root" / "applications.yaml"
         target.parent.mkdir(parents=True, exist_ok=True)
         target.write_text(renderer.every_application())

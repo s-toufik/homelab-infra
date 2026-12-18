@@ -37,6 +37,8 @@
       template: admin.hcl.j2
     - name: snapshot
       template: snapshot.hcl.j2
+    - name: external-secrets
+      template: external-secrets.hcl.j2
   loop_control:
     label: "{{ item.name }}"
 

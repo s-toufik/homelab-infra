@@ -1,4 +1,16 @@
-{{- $cluster := .Values.global.cluster }}
+apiVersion: tailscale.com/v1alpha1
+kind: ProxyClass
+metadata:
+  name: control-plane
+spec:
+  statefulSet:
+    pod:
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: "true"
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
 {{- range $name, $group := .Values.proxyGroups }}
 ---
 apiVersion: tailscale.com/v1alpha1
@@ -8,25 +20,17 @@ metadata:
 spec:
   type: {{ $group.type }}
   replicas: {{ $group.replicas | default 1 }}
+  proxyClass: control-plane
   tags:
     - {{ $group.tag }}
   {{- if eq $group.type "kube-apiserver" }}
   kubeAPIServer:
     mode: auth
-    hostname: {{ $cluster }}-api
+    hostname: {{ $group.hostname }}
   {{- else }}
-  hostnamePrefix: {{ $cluster }}-{{ $name }}
+  hostnamePrefix: {{ $group.hostname }}
   {{- end }}
 {{- end }}
----
-apiVersion: tailscale.com/v1alpha1
-kind: DNSConfig
-metadata:
-  name: tailnet
-spec:
-  nameserver:
-    service:
-      clusterIP: {{ .Values.nameserver.clusterIP }}
 ---
 apiVersion: v1
 kind: ConfigMap
@@ -35,40 +39,8 @@ metadata:
   namespace: kube-system
 data:
   tailnet.server: |
-    {{ .Values.global.site.tailnet }}:53 {
+    {{ required "global.site.tailnet is required" .Values.global.site.tailnet }}:53 {
         errors
         cache 30
-        forward . {{ .Values.nameserver.clusterIP }}
+        forward . 100.100.100.100
     }
-{{- range .Values.egress }}
----
-apiVersion: v1
-kind: Service
-metadata:
-  name: {{ . }}
-  annotations:
-    tailscale.com/tailnet-fqdn: {{ . }}.{{ $.Values.global.site.tailnet }}
-    tailscale.com/proxy-group: egress
-spec:
-  type: ExternalName
-  externalName: placeholder
-  ports:
-    - name: https
-      port: 443
-      protocol: TCP
-{{- end }}
-{{- range .Values.apiImpersonation }}
----
-apiVersion: rbac.authorization.k8s.io/v1
-kind: ClusterRoleBinding
-metadata:
-  name: tailnet-{{ .group | replace ":" "-" }}
-roleRef:
-  apiGroup: rbac.authorization.k8s.io
-  kind: ClusterRole
-  name: {{ .clusterRole }}
-subjects:
-  - apiGroup: rbac.authorization.k8s.io
-    kind: Group
-    name: {{ .group }}
-{{- end }}

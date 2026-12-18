@@ -6,4 +6,13 @@
     - power
     - tailscale
     - garage
+
+- name: Run the control plane
+  hosts: control_plane
+  roles:
+    - k3s
+
+- name: Join the workers
+  hosts: workers
+  roles:
     - k3s

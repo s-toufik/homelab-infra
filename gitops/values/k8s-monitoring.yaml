@@ -1,0 +1,79 @@
+cluster:
+  name: homelab
+destinations:
+  prometheus:
+    type: prometheus
+    url: http://kube-prometheus-stack-prometheus.monitoring.svc:9090/api/v1/write
+  loki:
+    type: loki
+    url: http://loki.monitoring.svc:3100/loki/api/v1/push
+  tempo:
+    type: otlp
+    protocol: grpc
+    url: tempo.monitoring.svc:4317
+    tls:
+      insecure: true
+    metrics:
+      enabled: false
+    logs:
+      enabled: false
+collectors:
+  alloy-logs:
+    presets:
+      - filesystem-log-reader
+      - daemonset
+    controller:
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+  alloy-receiver:
+    presets:
+      - deployment
+      - otel-receiver
+    controller:
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: "true"
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+  alloy-singleton:
+    presets:
+      - singleton
+    controller:
+      nodeSelector:
+        node-role.kubernetes.io/control-plane: "true"
+      tolerations:
+        - key: node-role.kubernetes.io/control-plane
+          operator: Exists
+          effect: NoSchedule
+podLogsViaLoki:
+  enabled: true
+  collector: alloy-logs
+  destinations:
+    - loki
+nodeLogs:
+  enabled: true
+  collector: alloy-logs
+  destinations:
+    - loki
+clusterEvents:
+  enabled: true
+  collector: alloy-singleton
+  destinations:
+    - loki
+applicationObservability:
+  enabled: true
+  collector: alloy-receiver
+  destinations:
+    - prometheus
+    - tempo
+  logs:
+    enabled: false
+  receivers:
+    otlp:
+      grpc:
+        enabled: true
+      http:
+        enabled: true

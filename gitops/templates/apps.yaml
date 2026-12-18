@@ -14,11 +14,10 @@ metadata:
     - resources-finalizer.argocd.argoproj.io
   labels:
     homelab/kind: app
-    homelab/cluster: workloads
 spec:
   project: apps
   destination:
-    name: workloads
+    server: https://kubernetes.default.svc
     namespace: apps
   source:
     repoURL: {{ $.Values.site.registry }}/charts
@@ -28,7 +27,7 @@ spec:
       releaseName: {{ $name }}
       valuesObject:
         {{- $values := deepCopy ($app.values | default dict) }}
-        {{- include "homelab.merge" (dict "base" $values "overlay" (dict "global" (dict "site" $.Values.site "cluster" "workloads" "app" (omit $app "chart" "values")))) }}
+        {{- $_ := set $values "global" (dict "site" $.Values.site "cluster" "homelab" "app" (omit $app "chart" "values")) }}
         {{- toYaml $values | nindent 8 }}
   syncPolicy:
     {{- include "homelab.syncPolicy" . | nindent 4 }}

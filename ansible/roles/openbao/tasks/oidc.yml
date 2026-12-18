@@ -1,6 +1,6 @@
 - name: Read the client secret Keycloak generated for OpenBao
   community.hashi_vault.vault_read:
-    path: kv/data/shared/oidc/openbao
+    path: kv/data/oidc/openbao
   register: openbao_oidc_secret
   failed_when: false
   no_log: true

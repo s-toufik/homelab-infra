@@ -1,8 +1,9 @@
-nameserver:
-  clusterIP: 10.43.53.53
 proxyGroups:
   ingress:
     type: ingress
     tag: tag:k8s-ingress
-egress: []
-apiImpersonation: []
+    hostname: homelab-ingress
+  api:
+    type: kube-apiserver
+    tag: tag:k8s-api
+    hostname: homelab-api

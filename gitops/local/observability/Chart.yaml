@@ -1,6 +1,6 @@
 apiVersion: v2
 name: observability
-description: Telemetry intake, alerting, probes, dashboards and rules of the hub
+description: Alerting, tailnet probes, dashboards and rules of the homelab
 type: application
 version: 1.0.0
 dependencies:
