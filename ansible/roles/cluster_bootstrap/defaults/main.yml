@@ -3,6 +3,8 @@ cluster_bootstrap_seeds:
   hub:
     - namespaces
     - prometheus-operator-crds
+    - tailscale-operator
+    - tailscale-config
     - argo-cd
   workloads:
     - namespaces
