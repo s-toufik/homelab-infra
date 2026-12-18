@@ -1,6 +1,25 @@
 - name: Initialise OpenBao once
   ansible.builtin.include_tasks: init.yml
 
+- name: Look for the recovery material on this Mac
+  ansible.builtin.stat:
+    path: "{{ openbao_init_file }}"
+  register: openbao_init_material
+
+- name: Use its root token while it is still on this Mac
+  ansible.builtin.set_fact:
+    openbao_root_token: "{{ (lookup('ansible.builtin.file', openbao_init_file) | from_json).root_token }}"
+  when: openbao_root_token is not defined and openbao_init_material.stat.exists
+  no_log: true
+
+- name: Wait for OpenBao to answer on the tailnet
+  ansible.builtin.uri:
+    url: "{{ openbao_url }}/v1/sys/health"
+  register: openbao_health
+  until: openbao_health.status == 200
+  retries: 30
+  delay: 10
+
 - name: Configure OpenBao
   module_defaults:
     community.hashi_vault.vault_read:
@@ -10,7 +29,7 @@
       url: "{{ openbao_url }}"
       token: "{{ openbao_root_token | default(omit) }}"
   block:
-    - name: Enable the engines and the audit log
+    - name: Enable the engines
       ansible.builtin.include_tasks: engines.yml
 
     - name: Let the cluster's service accounts sign in

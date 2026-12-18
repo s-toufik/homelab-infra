@@ -1,9 +1,11 @@
-ansible_host: "{{ inventory_hostname }}.{{ site.tailnet }}"
 internal_interface: internal0
 internal_ip: 10.250.0.1
 k3s_version: v1.37.3+k3s1
 garage_version: v2.6.0
 garage_zone: home
+garage_s3_port: 3900
+garage_admin_port: 3903
+garage_admin_url: "http://{{ internal_ip }}:{{ garage_admin_port }}"
 garage_access:
   - key: k3s
     bucket: etcd
