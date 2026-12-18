@@ -3,6 +3,12 @@ prometheus:
   prometheusSpec:
     externalUrl: https://grafana.{{ .site.tailnet }}
 grafana:
+  ingress:
+    hosts:
+      - grafana.{{ .site.tailnet }}
+    tls:
+      - hosts:
+          - grafana.{{ .site.tailnet }}
   grafana.ini:
     server:
       root_url: https://grafana.{{ .site.tailnet }}

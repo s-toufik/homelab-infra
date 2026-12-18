@@ -24,12 +24,6 @@ server:
     annotations:
       tailscale.com/proxy-group: ingress
       tailscale.com/tags: tag:k8s-ingress
-    hosts:
-      - host: bao
-        paths: []
-    tls:
-      - hosts:
-          - bao
   ha:
     enabled: true
     replicas: 1
