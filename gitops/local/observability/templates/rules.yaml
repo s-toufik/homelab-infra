@@ -62,7 +62,7 @@ spec:
             summary: "Garage at {{ "{{" }} $labels.instance {{ "}}" }} is down"
             description: "Backups of that server cannot be written."
         - alert: PostgresBackupStale
-          expr: time() - cnpg_collector_last_available_backup_timestamp > 2 * 86400
+          expr: time() - barman_cloud_cloudnative_pg_io_last_available_backup_timestamp > 2 * 86400
           for: 1h
           labels:
             severity: critical

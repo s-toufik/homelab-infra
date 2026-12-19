@@ -55,6 +55,9 @@ defaultRules:
     kubeSchedulerAlerting: false
     kubeSchedulerRecording: false
     kubeProxy: false
+  disabled:
+    KubeCPUOvercommit: true
+    KubeMemoryOvercommit: true
 prometheus:
   prometheusSpec:
     externalUrl: https://grafana.{{ .site.tailnet }}
