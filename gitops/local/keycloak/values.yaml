@@ -18,8 +18,10 @@ platformClients:
       - /login/generic_oauth
   argocd:
     host: argocd
+    public: true
     redirects:
       - /auth/callback
+      - /pkce/verify
     localRedirects:
       - http://localhost:8085/auth/callback
   openbao:

@@ -292,7 +292,7 @@ The portal's Platform page lists the links in `apps.homelab-ui.values.env.PORTAL
 |---|---|---|
 | `postgres/<consumer>` | database password | the cluster |
 | `kafka/<app>` | SCRAM password | the cluster |
-| `oidc/<client>` | Keycloak client secret | the cluster |
+| `oidc/<client>` | the Keycloak client secret of each client that is not public | the cluster |
 | `keycloak/admin`, `grafana/admin` | bootstrap administrators | the cluster |
 | `garage/cnpg`, `garage/openbao` | Garage keys of the backups | `make openbao` |
 | `alerting`, `apps/<name>`, `mcp/grafana` | what only you can give | you |
@@ -310,7 +310,7 @@ Keycloak's realm `homelab` is rendered from the apps registry:
 - the group `homelab-admins`, which has every role, and the group `homelab-users`, which has the roles in `gitops/local/keycloak/values.yaml` `userRoles`;
 - the public client `portal`, which homelab-ui uses;
 - one service-account client per app with `client:`;
-- the platform clients `argocd`, `grafana` and `openbao`.
+- the platform clients in `gitops/local/keycloak/values.yaml` `platformClients`, such as `argocd`, `grafana` and `openbao`. Each requires PKCE. A client with `public: true` has no secret and signs in from the browser: Argo CD's UI does, with `enablePKCEAuthentication`.
 
 New accounts must change their first password and set up TOTP. Sessions last eight hours.
 
