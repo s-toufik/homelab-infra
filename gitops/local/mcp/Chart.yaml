@@ -2,7 +2,7 @@ apiVersion: v2
 name: mcp
 description: MCP servers the agents use - Grafana and PostgreSQL
 type: application
-version: 1.0.0
+version: 1.0.1
 dependencies:
   - name: lib
     version: 1.0.0
