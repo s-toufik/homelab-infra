@@ -92,8 +92,8 @@ make deps ──► make servers ──► make bootstrap ──► make kubecon
 | `make pin VERSION=<git ref>` | deploys homelab-infra at a branch or tag instead of the newest release |
 | `make unpin` | follows the newest release tag again |
 | `make servers [LIMIT=<host>]` | applies the server configuration again |
-| `make login` | signs you in to OpenBao with Keycloak |
-| `make secret-set SECRET=<path> KEYS="<key> …"` | stores secret values, asking each one without echo |
+| `make login` | signs you in to OpenBao with Keycloak, for 1 hour |
+| `make secret-set SECRET=<path> KEYS="<key> …"` | stores secret values, asking each one without echo; on an existing path it changes only the keys you give |
 | `make secret-rotate SECRET=<path> [KEY=<key>]` | gives a key a new random value |
 | `make user-add USER=<name> GROUP=<homelab-users\|homelab-admins>` | creates a Keycloak account with a temporary password of 12 characters or more; a refused password creates nothing |
 | `make user-disable USER=<name>` | disables an account |
