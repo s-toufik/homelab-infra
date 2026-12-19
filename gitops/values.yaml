@@ -109,9 +109,18 @@ components:
 apps:
   homelab-ui:
     path: /
+    values:
+      env:
+        PORTAL_LINKS: >-
+          [{"label": "Argo CD", "group": "Delivery", "url": "https://argocd.{{ .site.tailnet }}", "description": "Every application, its sync and its health", "adminOnly": true},
+          {"label": "Grafana", "group": "Observability", "url": "https://grafana.{{ .site.tailnet }}", "description": "Dashboards, logs, traces and alerts"},
+          {"label": "OpenBao", "group": "Secrets", "url": "https://bao.{{ .site.tailnet }}", "description": "Secrets and policies, signed in with Keycloak", "adminOnly": true},
+          {"label": "Your account", "group": "Identity", "url": "https://keycloak.{{ .site.tailnet }}/realms/homelab/account", "description": "Your password, two-factor codes and sessions"},
+          {"label": "Keycloak admin", "group": "Identity", "url": "https://keycloak.{{ .site.tailnet }}/admin/master/console/", "description": "The admin console, for the bootstrap administrator", "adminOnly": true}]
   portal-service:
     path: /api/portal
     role: app:portal
+    extraRoles: [app:issues]
     database: true
   tasker-service:
     path: /api/tasker

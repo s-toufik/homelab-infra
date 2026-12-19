@@ -9,6 +9,7 @@ userRoles:
   - app:tasker
   - app:kitchen
   - app:portal
+  - app:issues
   - agent:supervisor
 platformClients:
   grafana:

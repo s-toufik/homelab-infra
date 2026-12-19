@@ -106,6 +106,15 @@ user-delete: ## Delete USER=<name>, an account created by mistake
 	@$(KEYCLOAK) '$(KCADM_LOGIN); $(KCADM_USER_ID); \
 		$$kc delete users/$$id --config $$cfg -r homelab' sh "$(USER)"
 
+.PHONY: logs
+logs: ## Follow the logs of APP=<name>, a Deployment, StatefulSet, DaemonSet or pod, from its last LINES=<n> (default 200)
+	@test -n "$(APP)" || { echo 'APP=<name> is required'; exit 1; }
+	@target=$$(kubectl --context homelab get deployments,statefulsets,daemonsets,pods -A --field-selector metadata.name=$(APP) \
+		-o jsonpath='{range .items[*]}{.metadata.namespace} {.kind}{"\n"}{end}' | head -1); \
+	test -n "$$target" || { echo 'no Deployment, StatefulSet, DaemonSet or pod named $(APP)' >&2; exit 1; }; \
+	set -- $$target; \
+	kubectl --context homelab -n $$1 logs $$(echo $$2 | tr '[:upper:]' '[:lower:]')/$(APP) --all-containers --prefix --tail=$(or $(LINES),200) -f
+
 .PHONY: kafka-consume
 kafka-consume: ## Print the messages of TOPIC=<topic>, read as the app APP=<app>
 	@test -n "$(TOPIC)" -a -n "$(APP)" || { echo 'TOPIC=<topic> APP=<app> are required'; exit 1; }
