@@ -2,6 +2,7 @@
 {{- $roles := list -}}
 {{- range $name, $app := .Values.global.apps -}}
 {{- with $app.role -}}{{- $roles = append $roles . -}}{{- end -}}
+{{- range $app.extraRoles -}}{{- $roles = append $roles . -}}{{- end -}}
 {{- end -}}
 {{- toJson (dict "items" ($roles | uniq | sortAlpha)) -}}
 {{- end -}}

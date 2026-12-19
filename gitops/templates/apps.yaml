@@ -26,7 +26,7 @@ spec:
     helm:
       releaseName: {{ $name }}
       valuesObject:
-        {{- $values := deepCopy ($app.values | default dict) }}
+        {{- $values := tpl (toYaml ($app.values | default dict)) (dict "site" $.Values.site "Template" $.Template) | fromYaml }}
         {{- $_ := set $values "global" (dict "site" $.Values.site "cluster" "homelab" "app" (omit $app "chart" "values")) }}
         {{- toYaml $values | nindent 8 }}
   syncPolicy:

@@ -92,12 +92,13 @@ make deps ──► make servers ──► make bootstrap ──► make kubecon
 | `make pin VERSION=<git ref>` | deploys homelab-infra at a branch or tag instead of the newest release |
 | `make unpin` | follows the newest release tag again |
 | `make servers [LIMIT=<host>]` | applies the server configuration again |
-| `make login` | signs you in to OpenBao with Keycloak |
-| `make secret-set SECRET=<path> KEYS="<key> …"` | stores secret values, asking each one without echo |
+| `make login` | signs you in to OpenBao with Keycloak, for 1 hour |
+| `make secret-set SECRET=<path> KEYS="<key> …"` | stores secret values, asking each one without echo; on an existing path it changes only the keys you give |
 | `make secret-rotate SECRET=<path> [KEY=<key>]` | gives a key a new random value |
 | `make user-add USER=<name> GROUP=<homelab-users\|homelab-admins>` | creates a Keycloak account with a temporary password of 12 characters or more; a refused password creates nothing |
 | `make user-disable USER=<name>` | disables an account |
 | `make user-delete USER=<name>` | deletes an account created by mistake |
+| `make logs APP=<name> [LINES=<n>]` | follows the logs of a Deployment, StatefulSet, DaemonSet or pod by its name, in any namespace, from its last 200 lines; one pod of a Deployment with several |
 | `make kafka-consume TOPIC=<topic> APP=<app>` | prints a topic's messages, read with an app's credentials |
 | `make check` | every check CI runs |
 
@@ -262,14 +263,17 @@ An app is a key under `apps:` in `gitops/values.yaml`. Each field gives it somet
 |---|---|
 | `path` | a route on `https://homelab.<tailnet><path>` |
 | `role` | a Keycloak realm role that callers need |
+| `extraRoles` | more Keycloak realm roles the app checks itself, for some of its routes |
 | `database: true` | a PostgreSQL database and role, as the Secret `<app>-postgres` |
 | `kafka.read`, `kafka.write`, `kafka.groups` | a SCRAM user with those ACLs, as the Secret `<app>-kafka` |
 | `client.roles` | a Keycloak service account with those roles, as the Secret `<app>-oidc` |
 | `secrets: true` or `secrets: <name>` | the Secret `<app>-secrets` or `<name>-secrets`, from OpenBao `apps/<app>` or `apps/<name>` |
 | `chart` | the chart to use when its name differs from the app's: the agents share `agent-runtime` |
-| `values` | extra values for the app's chart |
+| `values` | extra values for the app's chart; `{{ .site.tailnet }}` and the other `site` fields can be used in them |
 
 Each app's chart receives `global.site`, `global.cluster` and `global.app`.
+
+The portal's Platform page lists the links in `apps.homelab-ui.values.env.PORTAL_LINKS`: a JSON list where each link has a `label`, an `https` `url`, a `group`, a `description` and, for the admins' tools, `"adminOnly": true`. nginx serves it as written, so it holds no `'`, `$` or `\`. To add a link, add one object to the list.
 
 ### Secrets
 
@@ -302,7 +306,7 @@ Each app's chart receives `global.site`, `global.cluster` and `global.app`.
 
 Keycloak's realm `homelab` is rendered from the apps registry:
 
-- one realm role per app `role:`;
+- one realm role per app `role:` and per entry of its `extraRoles:`;
 - the group `homelab-admins`, which has every role, and the group `homelab-users`, which has the roles in `gitops/local/keycloak/values.yaml` `userRoles`;
 - the public client `portal`, which homelab-ui uses;
 - one service-account client per app with `client:`;
