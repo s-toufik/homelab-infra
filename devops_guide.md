@@ -18,6 +18,7 @@ Every job as numbered steps. Each `make` command is followed by the raw commands
 - [Manage secrets](#manage-secrets)
 - [Connect to a database](#connect-to-a-database)
 - [Read a Kafka topic](#read-a-kafka-topic)
+- [Read an app's logs](#read-an-apps-logs)
 - [Check the backups](#check-the-backups)
 - [Restore PostgreSQL](#restore-postgresql)
 - [Restore OpenBao](#restore-openbao)
@@ -604,6 +605,27 @@ A rebuilt control plane is a new cluster: follow [Reset the homelab](#reset-the-
    kubectl --context homelab -n kafka get kafkatopics
    ```
 
+## Read an app's logs
+
+1. Follow the logs of a Deployment, StatefulSet, DaemonSet or pod, from its last lines:
+
+   ```bash
+   make logs APP=<name> LINES=200
+   ```
+
+   ```bash
+   kubectl --context homelab get deployments,statefulsets,daemonsets,pods -A --field-selector metadata.name=<name>
+   kubectl --context homelab -n <namespace> logs <kind>/<name> --all-containers --prefix --tail=200 -f
+   ```
+
+2. Stop with `Ctrl-C`.
+
+3. Read the logs of a pod's previous run, after a restart:
+
+   ```bash
+   kubectl --context homelab -n <namespace> logs <pod> --all-containers --previous
+   ```
+
 ## Check the backups
 
 1. List the PostgreSQL backups:
@@ -939,6 +961,7 @@ A rebuilt control plane is a new cluster: follow [Reset the homelab](#reset-the-
 | An application is `Degraded` | `kubectl --context homelab -n argocd get application <app> -o jsonpath='{.status.health}'` | Usually a missing secret: [Manage secrets](#manage-secrets) |
 | `CreateContainerConfigError` | `kubectl --context homelab -n <ns> describe pod <pod>` | The Secret it names is missing: `kubectl --context homelab get externalsecrets -A` |
 | `ExternalSecret` fails | `kubectl --context homelab -n <ns> get externalsecret <name> -o jsonpath='{.status.conditions[0].message}'` | Store the path in OpenBao, then force a sync |
+| `You don't have access to this` on a portal page | `kubectl --context homelab -n identity logs job/keycloak-realm --tail=20` | The role exists once the realm job has run; sign out of the portal and in again to get it |
 | `sign in to OpenBao first`, or `403 permission denied` from `bao` | `BAO_ADDR=https://bao.<tailnet> bao token lookup` | The sign-in lasts 1 hour: `make login` |
 | `PushSecret` fails with 403 | `kubectl --context homelab -n external-secrets logs deploy/external-secrets` | Apply the OpenBao policies: `make openbao` |
 | The secret store is not ready | `kubectl --context homelab get clustersecretstore openbao` | OpenBao must be initialised and configured: `make openbao` |
