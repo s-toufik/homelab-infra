@@ -103,9 +103,14 @@ data:
               userinfo.token.claim: "false"
       {{- range $name, $client := .Values.platformClients }}
       - clientId: {{ $name }}
+        {{- if $client.public }}
+        publicClient: true
+        webOrigins: ["+"]
+        {{- else }}
         publicClient: false
         clientAuthenticatorType: client-secret
         secret: $(env:{{ include "keycloak.secretEnv" $name }})
+        {{- end }}
         standardFlowEnabled: true
         directAccessGrantsEnabled: false
         rootUrl: https://{{ $client.host }}.{{ $tailnet }}
