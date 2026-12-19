@@ -353,7 +353,7 @@ PostgreSQL writes to a folder of its bucket, named by `backup.serverName` in `gi
 | Metrics | node-exporter, kube-state-metrics and ServiceMonitors ► Prometheus | 15 days, at most 18 GB |
 | Logs | Alloy on every node ► Loki | 30 days |
 | Traces | apps send OTLP to `k8s-monitoring-alloy-receiver.telemetry.svc` on `4317` (gRPC) or `4318` (HTTP) ► Tempo | 7 days |
-| Probes | blackbox exporter calls each address over the tailnet | |
+| Probes | blackbox exporter calls each address over the tailnet; a 2xx, a redirect (301, 302, 303, 307, 308), 401 or 403 counts as an answer | |
 
 | Alert | Fires when |
 |---|---|
@@ -365,6 +365,10 @@ PostgreSQL writes to a folder of its bucket, named by `backup.serverName` in `gi
 | `PostgresBackupStale`, `OpenBaoSnapshotStale` | a backup is overdue |
 
 Alertmanager sends to email and Slack, and pings a healthchecks.io heartbeat. If the heartbeat stops, the outside service tells you the homelab is down.
+
+- `PostgresBackupStale` reads the barman-cloud plugin's `barman_cloud_cloudnative_pg_io_last_available_backup_timestamp`. CloudNativePG's own `cnpg_collector_last_available_backup_timestamp` stays at 0 when backups go through the plugin.
+- `KubeCPUOvercommit` and `KubeMemoryOvercommit` are off (`defaultRules.disabled` in the kube-prometheus-stack values). They ask whether the pods would still fit after losing the biggest node; with one worker for every app, the answer is always no.
+- To add an alert, add a rule to `gitops/local/observability/templates/rules.yaml`; to turn off one of the stack's rules, add its name under `defaultRules.disabled`.
 
 ### Security
 
