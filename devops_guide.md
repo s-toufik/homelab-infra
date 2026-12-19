@@ -961,6 +961,7 @@ A rebuilt control plane is a new cluster: follow [Reset the homelab](#reset-the-
 | An application is `Degraded` | `kubectl --context homelab -n argocd get application <app> -o jsonpath='{.status.health}'` | Usually a missing secret: [Manage secrets](#manage-secrets) |
 | `CreateContainerConfigError` | `kubectl --context homelab -n <ns> describe pod <pod>` | The Secret it names is missing: `kubectl --context homelab get externalsecrets -A` |
 | `ExternalSecret` fails | `kubectl --context homelab -n <ns> get externalsecret <name> -o jsonpath='{.status.conditions[0].message}'` | Store the path in OpenBao, then force a sync |
+| `invalid_request: Missing parameter: code_challenge_method` on signing in | `kubectl --context homelab -n identity logs deploy/keycloak --since=1h \| grep LOGIN_ERROR` | Keycloak requires PKCE from every platform client: the tool must send it. After a client changes, clear the tool's cookies or use a private window |
 | `You don't have access to this` on a portal page | `kubectl --context homelab -n identity logs job/keycloak-realm --tail=20` | The role exists once the realm job has run; sign out of the portal and in again to get it |
 | `sign in to OpenBao first`, or `403 permission denied` from `bao` | `BAO_ADDR=https://bao.<tailnet> bao token lookup` | The sign-in lasts 1 hour: `make login` |
 | `PushSecret` fails with 403 | `kubectl --context homelab -n external-secrets logs deploy/external-secrets` | Apply the OpenBao policies: `make openbao` |

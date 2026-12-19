@@ -656,7 +656,7 @@ wheels = [
 
 [[package]]
 name = "homelab-infra"
-version = "2.2.0"
+version = "2.2.2"
 source = { virtual = "." }
 
 [package.dev-dependencies]
