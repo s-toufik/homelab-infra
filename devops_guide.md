@@ -535,11 +535,10 @@ A rebuilt control plane is a new cluster: follow [Reset the homelab](#reset-the-
 
    ```bash
    export BAO_ADDR=https://bao.<tailnet>
+   bao token lookup >/dev/null
    pairs=(); for key in <key> <key>; do read -rsp "$key: " value; echo; pairs+=("$key=$value"); done
-   bao kv put -mount=kv <path> "${pairs[@]}"
+   bao kv put -mount=kv -cas=0 <path> "${pairs[@]}" 2>/dev/null || bao kv patch -mount=kv <path> "${pairs[@]}"
    ```
-
-   On an existing path, `bao kv patch` keeps the keys you do not give.
 
 3. Give a generated password a new value, for example `postgres/<consumer>` or `kafka/<app>`:
 
@@ -940,6 +939,7 @@ A rebuilt control plane is a new cluster: follow [Reset the homelab](#reset-the-
 | An application is `Degraded` | `kubectl --context homelab -n argocd get application <app> -o jsonpath='{.status.health}'` | Usually a missing secret: [Manage secrets](#manage-secrets) |
 | `CreateContainerConfigError` | `kubectl --context homelab -n <ns> describe pod <pod>` | The Secret it names is missing: `kubectl --context homelab get externalsecrets -A` |
 | `ExternalSecret` fails | `kubectl --context homelab -n <ns> get externalsecret <name> -o jsonpath='{.status.conditions[0].message}'` | Store the path in OpenBao, then force a sync |
+| `sign in to OpenBao first`, or `403 permission denied` from `bao` | `BAO_ADDR=https://bao.<tailnet> bao token lookup` | The sign-in lasts 1 hour: `make login` |
 | `PushSecret` fails with 403 | `kubectl --context homelab -n external-secrets logs deploy/external-secrets` | Apply the OpenBao policies: `make openbao` |
 | The secret store is not ready | `kubectl --context homelab get clustersecretstore openbao` | OpenBao must be initialised and configured: `make openbao` |
 | `Invalid username or password` on Keycloak | The address bar shows `/admin/master/` | Sign in at `https://keycloak.<tailnet>/realms/homelab/account` or on the portal |

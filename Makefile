@@ -7,6 +7,7 @@ TAILNET = $(shell yq '.all.vars.site.tailnet' $(INVENTORY))
 OWNER = $(shell yq '.all.vars.site.registry' $(INVENTORY) | cut -d/ -f2)
 REGISTRY = ghcr.io/$(shell git remote get-url origin | sed -E 's|^.*github\.com[:/]([^/]+)/.*$$|\1|' | tr '[:upper:]' '[:lower:]')
 BAO = BAO_ADDR=https://bao.$(TAILNET) bao
+BAO_SIGNED_IN = $(BAO) token lookup >/dev/null 2>&1 || { echo 'sign in to OpenBao first: make login (a sign-in lasts 1 hour)' >&2; exit 1; }
 PLAYBOOK = cd ansible && uv run ansible-playbook
 KEYCLOAK = kubectl --context homelab -n identity exec -i deploy/keycloak -- sh -ec
 KCADM_LOGIN = kc=/opt/keycloak/bin/kcadm.sh; cfg=/tmp/kcadm-$$$$.config; \
@@ -76,13 +77,14 @@ login: ## Sign in to OpenBao with Keycloak
 .PHONY: secret-set
 secret-set: ## Store KEYS="<key> ..." at SECRET=<path>, asking each value
 	@test -n "$(SECRET)" -a -n "$(KEYS)" || { echo 'SECRET=<path> KEYS="<key> ..." are required'; exit 1; }
+	@$(BAO_SIGNED_IN)
 	@pairs=(); for key in $(KEYS); do read -rsp "$$key: " value; echo; pairs+=("$$key=$$value"); done; \
-	if $(BAO) kv get -mount=kv $(SECRET) >/dev/null 2>&1; then $(BAO) kv patch -mount=kv $(SECRET) "$${pairs[@]}"; \
-	else $(BAO) kv put -mount=kv $(SECRET) "$${pairs[@]}"; fi
+	$(BAO) kv put -mount=kv -cas=0 $(SECRET) "$${pairs[@]}" 2>/dev/null || $(BAO) kv patch -mount=kv $(SECRET) "$${pairs[@]}"
 
 .PHONY: secret-rotate
 secret-rotate: ## Give KEY (default password) at SECRET=<path> a new random value
 	@test -n "$(SECRET)" || { echo 'SECRET=<path> is required'; exit 1; }
+	@$(BAO_SIGNED_IN)
 	@$(BAO) kv patch -mount=kv $(SECRET) $(or $(KEY),password)="$$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 40)"
 
 .PHONY: user-add
