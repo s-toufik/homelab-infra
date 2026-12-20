@@ -8,6 +8,7 @@ Every job as numbered steps. Each `make` command is followed by the raw commands
 - [Build the homelab from zero](#build-the-homelab-from-zero)
 - [Check the homelab](#check-the-homelab)
 - [Deploy an app](#deploy-an-app)
+- [Deploy a snapshot](#deploy-a-snapshot)
 - [Roll back an app](#roll-back-an-app)
 - [Change the platform](#change-the-platform)
 - [Roll back the platform](#roll-back-the-platform)
@@ -266,15 +267,16 @@ Every job as numbered steps. Each `make` command is followed by the raw commands
 
 ## Deploy an app
 
-1. Tag the release in the app's repository and wait for its image and chart on GHCR.
-2. Open the deployment pull request:
+1. Tag the release on the app's `main`:
 
    ```bash
-   make deploy APP=<chart> VERSION=<X.Y.Z>
+   git fetch origin && git tag vX.Y.Z origin/main && git push origin vX.Y.Z
    ```
 
+2. Wait for the app's release workflow: it publishes the image and the chart on GHCR, then starts homelab-infra's promote workflow by itself.
+
    ```bash
-   gh workflow run promote.yml -R <owner>/homelab-infra -f app=<chart> -f version=<X.Y.Z>
+   gh run list -R <owner>/<app> --workflow ci.yml --limit 1
    ```
 
 3. Wait for the pull request `deploy(<chart>): <X.Y.Z>` to merge itself:
@@ -293,7 +295,25 @@ Every job as numbered steps. Each `make` command is followed by the raw commands
    kubectl --context homelab -n argocd get application <app>
    ```
 
-A snapshot deploys the same way, with `VERSION=<X.Y.Z-snapshot.N>`. An app's own release workflow may open the deployment pull request itself: then only steps 3 and 4 remain.
+## Deploy a snapshot
+
+1. Tag a snapshot on the app's `develop` and wait for its image and chart on GHCR:
+
+   ```bash
+   git fetch origin && git tag vX.Y.Z-snapshot.N origin/develop && git push origin vX.Y.Z-snapshot.N
+   ```
+
+2. Deploy it:
+
+   ```bash
+   make deploy APP=<chart> VERSION=<X.Y.Z-snapshot.N>
+   ```
+
+   ```bash
+   gh workflow run promote.yml -R <owner>/homelab-infra -f app=<chart> -f version=<X.Y.Z-snapshot.N>
+   ```
+
+3. Follow steps 3 and 4 of [Deploy an app](#deploy-an-app).
 
 ## Roll back an app
 

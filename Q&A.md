@@ -37,7 +37,7 @@ The apps and their data services stop. The control plane keeps watching: the pro
 A pull request to develop, then develop to main. The release workflow tags `vX.Y.Z`, and Argo CD follows the newest tag.
 
 **How do I deploy a new version of an app?**
-`make deploy APP=<chart> VERSION=<X.Y.Z>`. It opens a pull request that changes `gitops/releases/<chart>.yaml` and merges itself when CI passes.
+Tag `vX.Y.Z` on the app's main. Its release workflow publishes the image and the chart, then starts the promote workflow here, which opens a pull request that changes `gitops/releases/<chart>.yaml` and merges itself when CI passes. `make deploy APP=<chart> VERSION=<version>` starts the same workflow by hand, for a snapshot or a rollback.
 
 **Why does deploying an app make a homelab-infra release?**
 Argo CD deploys tags, not branches. Each merge to main is tagged, so every deployment is a version you can name and roll back to.

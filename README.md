@@ -89,7 +89,7 @@ make deps ──► make servers ──► make bootstrap ──► make kubecon
 |---|---|
 | `make status` | the nodes and every Argo CD application |
 | `make show-versions` | every application with its deployed version, sync, health and images |
-| `make deploy APP=<chart> VERSION=<X.Y.Z>` | opens the deployment pull request of an app; it merges itself when CI passes |
+| `make deploy APP=<chart> VERSION=<X.Y.Z>` | opens the deployment pull request of an app, for a snapshot or a rollback (a release tag opens it by itself); it merges itself when CI passes |
 | `make pin VERSION=<git ref>` | deploys homelab-infra at a branch or tag instead of the newest release |
 | `make unpin` | follows the newest release tag again |
 | `make servers [LIMIT=<host>]` | applies the server configuration again |
@@ -206,8 +206,9 @@ The tailnet policy, `tailscale/policy.hujson`, is applied by the release workflo
                                                       ▼
                                     Argo CD follows the newest v* tag (targetRevision "*")
 
- app repository: tag vX.Y.Z ──► image + chart on GHCR ──► make deploy ──► promote workflow
+ app repository: tag vX.Y.Z ──► release workflow: image + chart on GHCR ──► promote workflow
      ──► pull request "deploy(<chart>): X.Y.Z" on main, auto-merged ──► release ──► Argo CD
+make deploy APP=<chart> VERSION=<version> ──► promote workflow ──► …   (a snapshot, or a rollback)
 ```
 
 - `main` is protected: pull requests only, and the checks `Lint and validate` and `Test the tailnet policy` must pass.
