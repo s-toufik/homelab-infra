@@ -39,7 +39,7 @@ Every job as numbered steps. Each `make` command is followed by the raw commands
 ## Set up GitHub
 
 1. Create the repository with two branches, `main` and `develop`.
-2. Create a GitHub App for the release bot with `Contents` and `Pull requests` set to read and write, and install it on the repository.
+2. Create a GitHub App for the release bot with `Actions`, `Contents` and `Pull requests` set to read and write, and install it on the repository.
 3. Under Settings, Secrets and variables, Actions, add these secrets:
 
    | Secret | Value |
@@ -52,6 +52,12 @@ Every job as numbered steps. Each `make` command is followed by the raw commands
 4. Add the variable `RELEASE_APP_CLIENT_ID`, set to the GitHub App's client ID.
 5. Under Settings, General, turn on "Allow auto-merge" and "Allow GitHub Actions to create and approve pull requests".
 6. Under Settings, Rules, create the ruleset "Protect main" on `main`. Block deletion and force pushes, require a pull request, and require the checks `Lint and validate` and `Test the tailnet policy`.
+7. In each app's repository, add the secrets `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY` of the same GitHub App, so a release tag can start the promote workflow here.
+
+   ```bash
+   gh secret set RELEASE_APP_CLIENT_ID -R <owner>/<app>
+   gh secret set RELEASE_APP_PRIVATE_KEY -R <owner>/<app> < <private-key.pem>
+   ```
 
 ## Prepare a server
 
