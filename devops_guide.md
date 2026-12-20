@@ -19,6 +19,7 @@ Every job as numbered steps. Each `make` command is followed by the raw commands
 - [Connect to a database](#connect-to-a-database)
 - [Read a Kafka topic](#read-a-kafka-topic)
 - [Read an app's logs](#read-an-apps-logs)
+- [Restart an app](#restart-an-app)
 - [Check the backups](#check-the-backups)
 - [Restore PostgreSQL](#restore-postgresql)
 - [Restore OpenBao](#restore-openbao)
@@ -239,19 +240,29 @@ Every job as numbered steps. Each `make` command is followed by the raw commands
    kubectl --context homelab -n argocd get applications -o custom-columns='NAME:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status,REVISION:.status.sync.revision'
    ```
 
-2. List the pods that are not running:
+2. Show the deployed version of every application:
+
+   ```bash
+   make show-versions
+   ```
+
+   ```bash
+   kubectl --context homelab -n argocd get applications -o json | uv run python tools/versions.py
+   ```
+
+3. List the pods that are not running:
 
    ```bash
    kubectl --context homelab get pods -A | grep -vE 'Running|Completed'
    ```
 
-3. List the secrets that cannot be read:
+4. List the secrets that cannot be read:
 
    ```bash
    kubectl --context homelab get externalsecrets -A | grep -v SecretSynced
    ```
 
-4. Open `https://grafana.<tailnet>`, Alerting, Alert rules.
+5. Open `https://grafana.<tailnet>`, Alerting, Alert rules.
 
 ## Deploy an app
 
@@ -272,13 +283,17 @@ Every job as numbered steps. Each `make` command is followed by the raw commands
    gh pr list -R <owner>/homelab-infra --search "deploy(<chart>)"
    ```
 
-4. Wait for the release, then check the app:
+4. Wait for the Slack messages `Deployed homelab-infra <vX.Y.Z>` and `Deployed <app> <X.Y.Z>`, then check the app:
+
+   ```bash
+   make show-versions
+   ```
 
    ```bash
    kubectl --context homelab -n argocd get application <app>
    ```
 
-A snapshot deploys the same way, with `VERSION=<X.Y.Z-snapshot.N>`.
+A snapshot deploys the same way, with `VERSION=<X.Y.Z-snapshot.N>`. An app's own release workflow may open the deployment pull request itself: then only steps 3 and 4 remain.
 
 ## Roll back an app
 
@@ -360,7 +375,7 @@ A snapshot deploys the same way, with `VERSION=<X.Y.Z-snapshot.N>`.
    gh pr create --base main --head develop --title "Release <X.Y.Z>"
    ```
 
-9. Follow the newest release again:
+9. Follow the newest release again, and wait for the Slack message `Deployed homelab-infra <vX.Y.Z>`:
 
    ```bash
    make unpin
@@ -623,6 +638,31 @@ A rebuilt control plane is a new cluster: follow [Reset the homelab](#reset-the-
 3. Read the logs of a pod's previous run, after a restart:
 
    ```bash
+   kubectl --context homelab -n <namespace> logs <pod> --all-containers --previous
+   ```
+
+## Restart an app
+
+1. Restart one or more Deployments, StatefulSets or DaemonSets by their names, and wait for each:
+
+   ```bash
+   make restart APP="<name> <name>" TIMEOUT=180s
+   ```
+
+   ```bash
+   kubectl --context homelab get deployments,statefulsets,daemonsets -A --field-selector metadata.name=<name>
+   kubectl --context homelab -n <namespace> rollout restart <kind>/<name>
+   kubectl --context homelab -n <namespace> rollout status <kind>/<name> --timeout=180s
+   ```
+
+2. If it ends with `not back: <name>`, read why:
+
+   ```bash
+   make logs APP=<name>
+   ```
+
+   ```bash
+   kubectl --context homelab -n <namespace> get pods
    kubectl --context homelab -n <namespace> logs <pod> --all-containers --previous
    ```
 
@@ -964,6 +1004,7 @@ A rebuilt control plane is a new cluster: follow [Reset the homelab](#reset-the-
 | The toolbox logs `MCPError: Server returned an error response` for an MCP server | `kubectl --context homelab -n apps port-forward svc/agent-toolbox 18001:80`, then `curl -s http://127.0.0.1:18001/actuator/health` | The server refuses the Host header (`403 forbidden: host not allowed`): its `--allowed-hosts` in `gitops/local/mcp/templates/mcp.yaml` must list `<name>.<namespace>.svc:<port>` |
 | `invalid_request: Missing parameter: code_challenge_method` on signing in | `kubectl --context homelab -n identity logs deploy/keycloak --since=1h \| grep LOGIN_ERROR` | Keycloak requires PKCE from every platform client: the tool must send it. After a client changes, clear the tool's cookies or use a private window |
 | `You don't have access to this` on a portal page | `kubectl --context homelab -n identity logs job/keycloak-realm --tail=20` | The role exists once the realm job has run; sign out of the portal and in again to get it |
+| No Slack message after a deployment | `kubectl --context homelab -n argocd logs deploy/argo-cd-argocd-notifications-controller --since=1h` | The secret `argocd-notifications-secret` must be synced from `alerting` `slackWebhook`. The root application needs its label `homelab/kind=root`: `make unpin` |
 | `sign in to OpenBao first`, or `403 permission denied` from `bao` | `BAO_ADDR=https://bao.<tailnet> bao token lookup` | The sign-in lasts 1 hour: `make login` |
 | `PushSecret` fails with 403 | `kubectl --context homelab -n external-secrets logs deploy/external-secrets` | Apply the OpenBao policies: `make openbao` |
 | The secret store is not ready | `kubectl --context homelab get clustersecretstore openbao` | OpenBao must be initialised and configured: `make openbao` |

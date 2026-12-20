@@ -88,6 +88,7 @@ make deps ──► make servers ──► make bootstrap ──► make kubecon
 | Command | Does |
 |---|---|
 | `make status` | the nodes and every Argo CD application |
+| `make show-versions` | every application with its deployed version, sync, health and images |
 | `make deploy APP=<chart> VERSION=<X.Y.Z>` | opens the deployment pull request of an app; it merges itself when CI passes |
 | `make pin VERSION=<git ref>` | deploys homelab-infra at a branch or tag instead of the newest release |
 | `make unpin` | follows the newest release tag again |
@@ -99,6 +100,7 @@ make deps ──► make servers ──► make bootstrap ──► make kubecon
 | `make user-disable USER=<name>` | disables an account |
 | `make user-delete USER=<name>` | deletes an account created by mistake |
 | `make logs APP=<name> [LINES=<n>]` | follows the logs of a Deployment, StatefulSet, DaemonSet or pod by its name, in any namespace, from its last 200 lines; one pod of a Deployment with several |
+| `make restart APP="<name> …" [TIMEOUT=<duration>]` | restarts Deployments, StatefulSets or DaemonSets by their names, one by one, waiting up to 180s for each; fails and names the ones that did not come back |
 | `make kafka-consume TOPIC=<topic> APP=<app>` | prints a topic's messages, read with an app's credentials |
 | `make check` | every check CI runs |
 
@@ -108,7 +110,7 @@ Every password, key and client secret inside the cluster is generated there. Onl
 
 | Path | Keys | Used by |
 |---|---|---|
-| `alerting` | `smtpHost`, `smtpUsername`, `smtpPassword`, `emailFrom`, `emailTo`, `slackWebhook`, `slackChannel`, `healthchecksUrl` | Alertmanager |
+| `alerting` | `smtpHost`, `smtpUsername`, `smtpPassword`, `emailFrom`, `emailTo`, `slackWebhook`, `slackChannel`, `healthchecksUrl` | Alertmanager; Argo CD's deployment messages use `slackWebhook` |
 | `apps/notification-service` | `SLACK_BOT_TOKEN`, `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_SENDER` | notification-service |
 | `apps/agent-runtime` | `NVIDIA_LLM_API_KEY` | every agent |
 | `mcp/grafana` | `token`: a Grafana service account token with the Viewer role | the Grafana MCP server |
@@ -212,6 +214,19 @@ The tailnet policy, `tailscale/policy.hujson`, is applied by the release workflo
 - The release tag is the version in `pyproject.toml` when it is newer than the last tag. Otherwise it is the next patch, so a deployment pull request also makes a release.
 - A deployment pull request changes only `gitops/releases/<chart>.yaml`. Two deployments of different apps never conflict, and a newer deployment of the same app closes the older pull request.
 - `make pin VERSION=<ref>` points the root application at a branch or tag, for example `develop` to try a change before releasing it. `make unpin` returns to `*`.
+
+**Deployment messages.** Argo CD Notifications posts to the Slack webhook of `alerting` once a new version is synced and healthy:
+
+| Application | Selected by | Trigger | Message |
+|---|---|---|---|
+| every app of the registry | `homelab/kind=app` | `on-deployed` | `Deployed <app> <chart version>` |
+| the root application `homelab` | `homelab/kind=root` | `on-released` | `Deployed homelab-infra <tag>`, or the short commit when no tag points at it |
+
+- Each message links to the application in Argo CD and is sent once per synced revision (`oncePer`). The controller records what it sent in the application's annotation `notified.notifications.argoproj.io`.
+- Components are not selected: a local chart's revision is the homelab-infra commit, so they would speak at every release. The `on-released` message covers them.
+- The triggers, templates and subscriptions live in `gitops/values/argo-cd.yaml` under `notifications`. The secret `argocd-notifications-secret` is an ExternalSecret of the same file.
+- The root application gets its label from `ansible/roles/cluster_bootstrap/tasks/root.yml`. `make bootstrap`, `make pin` and `make unpin` apply it.
+- To add a message: a trigger under `notifications.triggers`, a template under `notifications.templates` written as a Helm raw string (`` {{`…`}} ``), and a subscription with a label selector.
 
 ### The gitops chart
 
@@ -398,7 +413,7 @@ gitops/
   releases/            one version file per app chart
   templates/           projects, components, apps, shared helpers
 tailscale/policy.hujson
-tools/                 render.py · policy.py · lint-values.yaml
+tools/                 render.py · policy.py · versions.py · lint-values.yaml
 .github/workflows/     check · release · promote
 Makefile
 ```

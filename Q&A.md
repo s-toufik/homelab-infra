@@ -42,6 +42,9 @@ A pull request to develop, then develop to main. The release workflow tags `vX.Y
 **Why does deploying an app make a homelab-infra release?**
 Argo CD deploys tags, not branches. Each merge to main is tagged, so every deployment is a version you can name and roll back to.
 
+**How do I know a version reached the cluster?**
+Slack says so: `Deployed <app> <X.Y.Z>` for an app and `Deployed homelab-infra <vX.Y.Z>` for a release, once Argo CD has synced it and it is healthy. `make show-versions` lists what runs now.
+
 **How do I try a branch before releasing it?**
 `make pin VERSION=develop`, then `make unpin` once it is released.
 
@@ -55,6 +58,9 @@ In OpenBao, at the path in the README's secrets table. `make login`, then `bao k
 
 **Why are some applications `Degraded` after a fresh build?**
 They wait for the secrets only you can give: `alerting`, `apps/notification-service`, `apps/agent-runtime` and `mcp/grafana`.
+
+**How do I restart an app?**
+`make restart APP="<name> <name>"`. It restarts each one and waits for it, and it fails naming any that did not come back. `make logs APP=<name>` shows why.
 
 **How do I reach the Kubernetes API?**
 `make kubeconfig` adds the context `homelab`. It goes through `homelab-api.<tailnet>`, and only tailnet admins get in.
