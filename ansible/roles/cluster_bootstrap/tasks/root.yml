@@ -12,6 +12,8 @@
       metadata:
         name: homelab
         namespace: argocd
+        labels:
+          homelab/kind: root
       spec:
         project: default
         destination:

@@ -65,6 +65,10 @@ status: ## Show the nodes and every Argo CD application
 	kubectl --context homelab -n argocd get applications \
 		-o custom-columns='NAME:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status,REVISION:.status.sync.revision'
 
+.PHONY: show-versions
+show-versions: ## Show the deployed version, sync, health and images of every Argo CD application
+	@kubectl --context homelab -n argocd get applications -o json | uv run python tools/versions.py
+
 .PHONY: deploy
 deploy: ## Deploy APP=<app> at VERSION=<X.Y.Z or X.Y.Z-snapshot.N>
 	@test -n "$(APP)" -a -n "$(VERSION)" || { echo "APP=<app> VERSION=<version> are required"; exit 1; }
@@ -114,6 +118,20 @@ logs: ## Follow the logs of APP=<name>, a Deployment, StatefulSet, DaemonSet or 
 	test -n "$$target" || { echo 'no Deployment, StatefulSet, DaemonSet or pod named $(APP)' >&2; exit 1; }; \
 	set -- $$target; \
 	kubectl --context homelab -n $$1 logs $$(echo $$2 | tr '[:upper:]' '[:lower:]')/$(APP) --all-containers --prefix --tail=$(or $(LINES),200) -f
+
+.PHONY: restart
+restart: ## Restart APP="<name> ...", Deployments, StatefulSets or DaemonSets, one by one, waiting up to TIMEOUT=<duration> (default 180s) for each
+	@test -n "$(APP)" || { echo 'APP="<name> ..." is required'; exit 1; }
+	@failed=; \
+	for name in $(APP); do \
+		target=$$(kubectl --context homelab get deployments,statefulsets,daemonsets -A --field-selector metadata.name=$$name \
+			-o jsonpath='{range .items[*]}{.metadata.namespace} {.kind}{"\n"}{end}' | head -1); \
+		if [ -z "$$target" ]; then echo "no Deployment, StatefulSet or DaemonSet named $$name" >&2; failed="$$failed $$name"; continue; fi; \
+		set -- $$target; workload=$$(echo $$2 | tr '[:upper:]' '[:lower:]')/$$name; \
+		kubectl --context homelab -n $$1 rollout restart $$workload && \
+		kubectl --context homelab -n $$1 rollout status $$workload --timeout=$(or $(TIMEOUT),180s) || failed="$$failed $$name"; \
+	done; \
+	test -z "$$failed" || { echo "not back:$$failed" >&2; exit 1; }
 
 .PHONY: kafka-consume
 kafka-consume: ## Print the messages of TOPIC=<topic>, read as the app APP=<app>
