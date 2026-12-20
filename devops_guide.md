@@ -7,6 +7,7 @@ Every job as numbered steps. Each `make` command is followed by the raw commands
 - [Prepare a server](#prepare-a-server)
 - [Build the homelab from zero](#build-the-homelab-from-zero)
 - [Check the homelab](#check-the-homelab)
+- [Open a platform UI](#open-a-platform-ui)
 - [Deploy an app](#deploy-an-app)
 - [Deploy a snapshot](#deploy-a-snapshot)
 - [Roll back an app](#roll-back-an-app)
@@ -263,9 +264,38 @@ Every job as numbered steps. Each `make` command is followed by the raw commands
    kubectl --context homelab get externalsecrets -A | grep -v SecretSynced
    ```
 
-5. Open `https://grafana.<tailnet>`, Alerting, Alert rules.
+5. Open `https://grafana.<tailnet>`, Alerting, Alert rules, or `https://alertmanager.<tailnet>` for the firing alerts and silences.
 
-## Deploy an app
+## Open a platform UI
+
+1. Once per control plane, let the Kubernetes API trust Keycloak, which Headlamp needs. k3s restarts:
+
+   ```bash
+   make servers LIMIT=control_plane
+   ```
+
+   ```bash
+   cd ansible && uv run ansible-playbook playbooks/servers.yml --limit control_plane
+   ```
+
+2. Check that the API server reads the authentication configuration:
+
+   ```bash
+   ssh root@<server>.<tailnet> grep authentication-config /etc/rancher/k3s/config.yaml
+   ```
+
+3. Open `https://homelab.<tailnet>/platform` with an account in `homelab-admins`, and pick a card. Each one opens `https://<name>.<tailnet>` and signs you in with Keycloak.
+
+4. Check that every UI answers:
+
+   ```bash
+   for name in headlamp kafka-ui prometheus alertmanager alloy alloy-receiver llm; do curl -s -o /dev/null -w "$name %{http_code}\n" https://$name.<tailnet>/; done
+   ```
+
+   Each prints `302` (to Keycloak) or `200`.
+
+5. Check what an account of `homelab-users` gets: `403 Forbidden` from the consoles, no role in Kafka UI, and no access in Headlamp.
+
 
 1. Tag the release on the app's `main`:
 
@@ -639,6 +669,8 @@ A rebuilt control plane is a new cluster: follow [Reset the homelab](#reset-the-
    ```bash
    kubectl --context homelab -n kafka get kafkatopics
    ```
+
+3. Or open `https://kafka-ui.<tailnet>`, Topics, `<topic>`, Messages.
 
 ## Read an app's logs
 
@@ -1033,4 +1065,7 @@ A rebuilt control plane is a new cluster: follow [Reset the homelab](#reset-the-
 | PostgreSQL never starts, `Permission denied` on stop | `dmesg \| grep 'apparmor="DENIED"'` on the node | k3s must ship a containerd with the stacked AppArmor fix: [Upgrade k3s](#upgrade-k3s), then reboot |
 | A node is `NotReady` | `ssh root@<server>.<tailnet> journalctl -u k3s -n 100` | Check `tailscale status` on it; `make servers LIMIT=<server>` |
 | A worker cannot join | `make servers` output | The control plane must be `Ready` first; run `make servers` again |
+| A console answers `403 Forbidden` after signing in | `kubectl --context homelab -n consoles logs deploy/<name> --since=1h` | The account must be in `homelab-admins`. Sign out of Keycloak and in again, so the token carries the group |
+| Headlamp signs in but lists nothing, or says `Unauthorized` | `ssh root@<server>.<tailnet> journalctl -u k3s --since '10 min ago' \| grep -i 'jwt\|oidc'` | The API server must trust Keycloak: [Open a platform UI](#open-a-platform-ui), step 1 |
+| Kafka UI shows the cluster offline | `kubectl --context homelab -n kafka get kafkauser kafka-ui` | The KafkaUser must be `Ready` and its Secret `kafka-user-kafka-ui` synced; restart Kafka UI: `make restart APP=kafka-ui` |
 | Pods cannot resolve tailnet names | `kubectl --context homelab -n kube-system get configmap coredns-custom -o yaml` | The `tailscale-config` application must be synced |

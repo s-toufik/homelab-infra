@@ -1,0 +1,12 @@
+realm: homelab
+client: consoles
+group: homelab-admins
+session:
+  expire: 8h
+  refresh: 5m
+resources:
+  requests:
+    cpu: 10m
+    memory: 32Mi
+  limits:
+    memory: 128Mi

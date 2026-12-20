@@ -25,6 +25,9 @@ Every credential has one source, one policy, an audit trail and a backup. Apps o
 **Why do the Ingresses also answer on port 80?**
 Port 80 only redirects to HTTPS. It lets the Tailscale proxy advertise the Service at once, so the policy approves it and the certificate follows. Without it, an HTTPS-only Service waits for a certificate that waits for the approval.
 
+**Why oauth2-proxy in front of some UIs?**
+Prometheus, Alertmanager, Alloy and llama-swap have no sign-in. One small oauth2-proxy per UI puts Keycloak in front of each, with one shared client and the same rule everywhere: only `homelab-admins` gets through. UIs that sign in with Keycloak themselves (Argo CD, Grafana, OpenBao, Kafka UI, Headlamp) keep their own.
+
 **What happens when the control plane is down?**
 The API, Argo CD, OpenBao, CoreDNS and observation stop. Running pods on the worker keep running, but new connections by Service name fail until it is back. Bring it back first.
 
@@ -64,6 +67,12 @@ They wait for the secrets only you can give: `alerting`, `apps/notification-serv
 
 **How do I reach the Kubernetes API?**
 `make kubeconfig` adds the context `homelab`. It goes through `homelab-api.<tailnet>`, and only tailnet admins get in.
+
+**Where are Prometheus, Alertmanager, Kafka UI and Headlamp?**
+On the portal's Platform page, for `homelab-admins`. Each card opens `https://<name>.<tailnet>` and asks for Keycloak; an account of `homelab-users` is refused.
+
+**How does Headlamp act as me?**
+It sends your Keycloak ID token to the Kubernetes API, which trusts the realm `homelab` for the audience `headlamp` once `make servers` has run. You appear as `oidc:<username>`, and the group `oidc:homelab-admins` is bound to `cluster-admin`. Headlamp's own service account has no rights.
 
 **How do I get a shell on a server?**
 `ssh root@<server>.<tailnet>`. It is Tailscale SSH for tailnet admins; OpenSSH is off.

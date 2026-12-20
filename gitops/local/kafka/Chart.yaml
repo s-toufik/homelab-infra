@@ -2,7 +2,7 @@ apiVersion: v2
 name: kafka
 description: The Kafka cluster, its topics, and one SCRAM user per app
 type: application
-version: 1.0.0
+version: 1.1.0
 dependencies:
   - name: lib
     version: 1.0.0

@@ -1,0 +1,92 @@
+{{- $tailnet := required "global.site.tailnet is required" .Values.global.site.tailnet }}
+{{- range $name, $console := .Values.global.consoles }}
+---
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+  labels:
+    app.kubernetes.io/name: {{ $name }}
+spec:
+  replicas: 1
+  selector:
+    matchLabels:
+      app.kubernetes.io/name: {{ $name }}
+  template:
+    metadata:
+      labels:
+        app.kubernetes.io/name: {{ $name }}
+      annotations:
+        reloader.stakater.com/auto: "true"
+    spec:
+      automountServiceAccountToken: false
+      securityContext:
+        runAsNonRoot: true
+        runAsUser: 65532
+        runAsGroup: 65532
+        seccompProfile:
+          type: RuntimeDefault
+      containers:
+        - name: oauth2-proxy
+          image: {{ index $.Values.global.images "oauth2-proxy" }}
+          args:
+            - --http-address=0.0.0.0:4180
+            - --provider=keycloak-oidc
+            - --provider-display-name=Keycloak
+            - --oidc-issuer-url=https://keycloak.{{ $tailnet }}/realms/{{ $.Values.realm }}
+            - --client-id={{ $.Values.client }}
+            - --code-challenge-method=S256
+            - --scope=openid profile groups
+            - --oidc-email-claim=preferred_username
+            - --email-domain=*
+            - --allowed-group={{ $.Values.group }}
+            - --redirect-url=https://{{ $name }}.{{ $tailnet }}/oauth2/callback
+            - --upstream=http://{{ $console.service }}.{{ $console.namespace }}.svc:{{ $console.port }}/
+            - --reverse-proxy=true
+            - --skip-provider-button=true
+            - --cookie-name=_{{ $name | replace "-" "_" }}
+            - --cookie-secure=true
+            - --cookie-expire={{ $.Values.session.expire }}
+            - --cookie-refresh={{ $.Values.session.refresh }}
+            - --silence-ping-logging=true
+          envFrom:
+            - secretRef:
+                name: consoles
+          ports:
+            - name: http
+              containerPort: 4180
+          readinessProbe:
+            httpGet:
+              path: /ready
+              port: http
+            periodSeconds: 15
+          livenessProbe:
+            httpGet:
+              path: /ping
+              port: http
+            periodSeconds: 30
+          resources:
+            {{- toYaml $.Values.resources | nindent 12 }}
+          securityContext:
+            allowPrivilegeEscalation: false
+            readOnlyRootFilesystem: true
+            capabilities:
+              drop:
+                - ALL
+---
+apiVersion: v1
+kind: Service
+metadata:
+  name: {{ $name }}
+  namespace: {{ $.Release.Namespace }}
+spec:
+  selector:
+    app.kubernetes.io/name: {{ $name }}
+  ports:
+    - name: http
+      port: 4180
+      targetPort: http
+---
+{{ include "lib.ingress" (dict "name" $name "namespace" $.Release.Namespace "host" $name "paths" (list (dict "service" $name "port" 4180))) }}
+{{- end }}

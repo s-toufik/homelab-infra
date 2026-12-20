@@ -7,6 +7,8 @@ podSecurity:
   tailscale: privileged
   monitoring: privileged
   telemetry: privileged
+  headlamp: restricted
+  consoles: restricted
   apps: restricted
 components:
   namespaces:
@@ -106,6 +108,37 @@ components:
     namespace: apps
     wave: 15
     chart: local
+  kafka-ui:
+    namespace: kafka
+    wave: 15
+  headlamp:
+    namespace: headlamp
+    wave: 15
+  consoles:
+    namespace: consoles
+    wave: 15
+    chart: local
+consoles:
+  prometheus:
+    namespace: monitoring
+    service: kube-prometheus-stack-prometheus
+    port: 9090
+  alertmanager:
+    namespace: monitoring
+    service: kube-prometheus-stack-alertmanager
+    port: 9093
+  alloy:
+    namespace: telemetry
+    service: k8s-monitoring-alloy-singleton
+    port: 12345
+  alloy-receiver:
+    namespace: telemetry
+    service: k8s-monitoring-alloy-receiver
+    port: 12345
+  llm:
+    namespace: llm
+    service: llm
+    port: 8080
 apps:
   homelab-ui:
     path: /
@@ -113,7 +146,14 @@ apps:
       env:
         PORTAL_LINKS: >-
           [{"label": "Argo CD", "group": "Delivery", "url": "https://argocd.{{ .site.tailnet }}", "description": "Every application, its sync and its health", "adminOnly": true},
+          {"label": "Headlamp", "group": "Cluster", "url": "https://headlamp.{{ .site.tailnet }}", "description": "Workloads, logs and events, acting as you", "adminOnly": true},
           {"label": "Grafana", "group": "Observability", "url": "https://grafana.{{ .site.tailnet }}", "description": "Dashboards, logs, traces and alerts"},
+          {"label": "Prometheus", "group": "Observability", "url": "https://prometheus.{{ .site.tailnet }}", "description": "Metrics, scrape targets and alert rules", "adminOnly": true},
+          {"label": "Alertmanager", "group": "Observability", "url": "https://alertmanager.{{ .site.tailnet }}", "description": "Firing alerts and silences", "adminOnly": true},
+          {"label": "Alloy metrics", "group": "Observability", "url": "https://alloy.{{ .site.tailnet }}", "description": "The pipeline of cluster metrics and events", "adminOnly": true},
+          {"label": "Alloy receiver", "group": "Observability", "url": "https://alloy-receiver.{{ .site.tailnet }}", "description": "The pipeline of the applications' traces, metrics and logs", "adminOnly": true},
+          {"label": "Kafka UI", "group": "Data", "url": "https://kafka-ui.{{ .site.tailnet }}", "description": "Topics, messages and consumer groups, read only", "adminOnly": true},
+          {"label": "llama-swap", "group": "AI", "url": "https://llm.{{ .site.tailnet }}", "description": "Local models, which one is loaded and its logs", "adminOnly": true},
           {"label": "OpenBao", "group": "Secrets", "url": "https://bao.{{ .site.tailnet }}", "description": "Secrets and policies, signed in with Keycloak", "adminOnly": true},
           {"label": "Your account", "group": "Identity", "url": "https://keycloak.{{ .site.tailnet }}/realms/homelab/account", "description": "Your password, two-factor codes and sessions"},
           {"label": "Keycloak admin", "group": "Identity", "url": "https://keycloak.{{ .site.tailnet }}/admin/master/console/", "description": "The admin console, for the bootstrap administrator", "adminOnly": true}]

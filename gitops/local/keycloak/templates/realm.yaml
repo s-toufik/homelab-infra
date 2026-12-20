@@ -1,6 +1,7 @@
 {{- $tailnet := .Values.global.site.tailnet }}
 {{- $roles := (include "keycloak.roles" . | fromJson).items }}
 {{- $appClients := include "keycloak.clients" . | fromJson }}
+{{- $platformClients := include "keycloak.platformClients" . | fromJson }}
 apiVersion: v1
 kind: ConfigMap
 metadata:
@@ -101,7 +102,9 @@ data:
               id.token.claim: "true"
               access.token.claim: "false"
               userinfo.token.claim: "false"
-      {{- range $name, $client := .Values.platformClients }}
+      {{- range $name, $client := $platformClients }}
+      {{- $origins := list }}
+      {{- range $client.hosts }}{{ $origins = append $origins (printf "https://%s.%s" . $tailnet) }}{{ end }}
       - clientId: {{ $name }}
         {{- if $client.public }}
         publicClient: true
@@ -113,17 +116,19 @@ data:
         {{- end }}
         standardFlowEnabled: true
         directAccessGrantsEnabled: false
-        rootUrl: https://{{ $client.host }}.{{ $tailnet }}
+        rootUrl: {{ first $origins }}
         redirectUris:
+          {{- range $origin := $origins }}
           {{- range $client.redirects }}
-          - https://{{ $client.host }}.{{ $tailnet }}{{ . }}
+          - {{ $origin }}{{ . }}
+          {{- end }}
           {{- end }}
           {{- range $client.localRedirects }}
           - {{ . }}
           {{- end }}
         attributes:
           pkce.code.challenge.method: S256
-          post.logout.redirect.uris: https://{{ $client.host }}.{{ $tailnet }}/*
+          post.logout.redirect.uris: {{ $origins | join "/*##" }}/*
         defaultClientScopes: [basic, profile, email, roles, groups]
       {{- end }}
       {{- range $name, $client := $appClients }}

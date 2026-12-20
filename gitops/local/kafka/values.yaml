@@ -12,3 +12,19 @@ topics:
   notifications.dlq:
     partitions: 1
     retentionMs: 2592000000
+users:
+  kafka-ui:
+    acls:
+      - resource:
+          type: cluster
+        operations: [Describe, DescribeConfigs]
+      - resource:
+          type: topic
+          name: "*"
+          patternType: literal
+        operations: [Read, Describe, DescribeConfigs]
+      - resource:
+          type: group
+          name: "*"
+          patternType: literal
+        operations: [Describe]

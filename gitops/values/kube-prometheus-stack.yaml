@@ -60,7 +60,7 @@ defaultRules:
     KubeMemoryOvercommit: true
 prometheus:
   prometheusSpec:
-    externalUrl: https://grafana.{{ .site.tailnet }}
+    externalUrl: https://prometheus.{{ .site.tailnet }}
     serviceMonitorSelectorNilUsesHelmValues: false
     podMonitorSelectorNilUsesHelmValues: false
     probeSelectorNilUsesHelmValues: false
@@ -97,6 +97,7 @@ prometheus:
               storage: 20Gi
 alertmanager:
   alertmanagerSpec:
+    externalUrl: https://alertmanager.{{ .site.tailnet }}
     nodeSelector:
       node-role.kubernetes.io/control-plane: "true"
     tolerations:

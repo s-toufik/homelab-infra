@@ -44,6 +44,12 @@ charts:
   strimzi-kafka-operator:
     repo: https://strimzi.io/charts/
     version: 1.4.0
+  kafka-ui:
+    repo: https://kafbat.github.io/helm-charts
+    version: 1.6.6
+  headlamp:
+    repo: https://kubernetes-sigs.github.io/headlamp/
+    version: 0.46.0
 images:
   openbao: quay.io/openbao/openbao:2.7.3
   rclone: docker.io/rclone/rclone:1.76.1
@@ -53,3 +59,4 @@ images:
   llama-swap: ghcr.io/mostlygeek/llama-swap:v283-cpu-b13360-non-root
   grafana-mcp: docker.io/grafana/mcp-grafana:2.8.0
   postgres-mcp: docker.io/crystaldba/postgres-mcp:0.3.0
+  oauth2-proxy: quay.io/oauth2-proxy/oauth2-proxy:v7.15.6

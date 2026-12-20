@@ -33,7 +33,7 @@
 {{- end -}}
 {{- end -}}
 {{- if eq (toString .component.chart) "local" -}}
-{{- $_ := set $values "global" (dict "site" .root.Values.site "apps" .root.Values.apps "images" .root.Values.images "namespaces" (include "homelab.namespaces" .root | fromJson)) -}}
+{{- $_ := set $values "global" (dict "site" .root.Values.site "apps" .root.Values.apps "consoles" .root.Values.consoles "images" .root.Values.images "namespaces" (include "homelab.namespaces" .root | fromJson)) -}}
 {{- end -}}
 {{- toYaml $values -}}
 {{- end -}}

@@ -13,14 +13,17 @@ Everything that builds and runs the homelab. Two Ubuntu servers join a Tailscale
 
 ```text
                               your tailnet
- ┌──────────┐     ┌──────────────────────────────────────────────────────────────┐
- │   Mac    │     │  https://homelab.<tailnet>    the apps, behind one name       │
- │          │     │  https://argocd.<tailnet>     what is deployed, and its state  │
- │ make     ├────►│  https://grafana.<tailnet>    metrics, logs, traces, alerts    │
- │ kubectl  │     │  https://keycloak.<tailnet>   accounts and sign-in             │
- │ bao      │     │  https://bao.<tailnet>        secrets (OpenBao)                │
- └──────────┘     │  homelab-api.<tailnet>        Kubernetes API, for admins       │
-                  └──────────────────────────────────────────────────────────────┘
+ ┌──────────┐     ┌──────────────────────────────────────────────────────────────────────┐
+ │   Mac    │     │  https://homelab.<tailnet>     the apps, behind one name             │
+ │          │     │  https://argocd.<tailnet>      what is deployed, and its state       │
+ │ make     ├────►│  https://grafana.<tailnet>     metrics, logs, traces, alerts         │
+ │ kubectl  │     │  https://keycloak.<tailnet>    accounts and sign-in                  │
+ │ bao      │     │  https://bao.<tailnet>         secrets (OpenBao)                     │
+ └──────────┘     │  https://headlamp.<tailnet>    the cluster, acting as you            │
+                  │  https://kafka-ui.<tailnet>    topics and messages, read only        │
+                  │  https://<console>.<tailnet>   Prometheus, Alertmanager, Alloy, LLM  │
+                  │  homelab-api.<tailnet>         Kubernetes API, for admins            │
+                  └──────────────────────────────────────────────────────────────────────┘
 ```
 
 Nothing is published on the internet. Every address is a Tailscale Service with a Tailscale certificate. Plain HTTP on port 80 only redirects to HTTPS.
@@ -28,14 +31,16 @@ Nothing is published on the internet. Every address is a Tailscale Service with 
 One server is the **control plane**: it runs the cluster, delivery, secrets and observation. The other is the **worker**: it runs the data services and the apps.
 
 ```text
-┌──────────────── control plane ─────────────────┐   ┌──────────────────── worker ────────────────────┐
+┌──────────────── control plane ─────────────────┐   ┌──────────────────── worker ─────────────────────┐
 │ k3s server, etcd, taint: control-plane         │   │ k3s agent                                       │
 │                                                │   │                                                 │
 │ Argo CD             OpenBao                    │   │ PostgreSQL (CloudNativePG)   Kafka (Strimzi)    │
 │ Prometheus          Alertmanager    Grafana    │   │ Keycloak                     External Secrets   │
 │ Loki                Tempo           blackbox   │   │ cert-manager                 Reloader           │
 │ Alloy receiver      Alloy singleton            │   │ LLM (llama-swap)             MCP servers        │
-│ Tailscale operator  ingress and API proxies    │   │ the apps: homelab-ui, tasker-service, agents …  │
+│ Tailscale operator  ingress and API proxies    │   │ Headlamp                     Kafka UI           │
+│                                                │   │ consoles (oauth2-proxy)                         │
+│                                                │   │ the apps: homelab-ui, tasker-service, agents …  │
 ├────────────────────────────────────────────────┤   ├─────────────────────────────────────────────────┤
 │ every node: node-exporter, Alloy logs, Garage  │   │ every node: node-exporter, Alloy logs, Garage   │
 └────────────────────────────────────────────────┘   └─────────────────────────────────────────────────┘
@@ -49,6 +54,9 @@ One server is the **control plane**: it runs the cluster, delivery, secrets and 
 | `https://keycloak.<tailnet>/realms/homelab/account` | your account: password, TOTP, sessions | every tailnet member, then a Keycloak account |
 | `https://keycloak.<tailnet>` | Keycloak's admin console, realm `master` | the bootstrap administrator, `keycloak/admin` in OpenBao |
 | `https://bao.<tailnet>` | OpenBao UI and API | Keycloak, group `homelab-admins` |
+| `https://headlamp.<tailnet>` | Headlamp: workloads, logs and events, acting as you on the Kubernetes API | Keycloak, group `homelab-admins` |
+| `https://kafka-ui.<tailnet>` | Kafka UI: topics, messages and consumer groups, read only | Keycloak, group `homelab-admins` |
+| `https://prometheus.<tailnet>`, `alertmanager`, `alloy`, `alloy-receiver`, `llm` | Prometheus, Alertmanager, the two Alloy pipelines and llama-swap, each behind a Keycloak sign-in | Keycloak, group `homelab-admins` |
 | `homelab-api.<tailnet>` | Kubernetes API | tailnet admins, as cluster admin |
 
 ### What you need
@@ -157,7 +165,7 @@ Three tools, three jobs:
 | `power` | never sleeps; for `laptop`, ignores the lid and limits the battery charge to 80 % where the firmware exposes `charge_control_end_threshold`; otherwise set the limit in the BIOS |
 | `tailscale` | Tailscale SSH and auto-update, restarts `tailscaled` on failure, a health check that restarts it and reboots as a last resort, turns OpenSSH off |
 | `garage` | Garage S3 on the host, both nodes in one layout with replication factor 2, one bucket and key per consumer |
-| `k3s` | the k3s server on the control plane and an agent on each worker, both on their Tailscale address |
+| `k3s` | the k3s server on the control plane and an agent on each worker, both on their Tailscale address; the API server also accepts Keycloak ID tokens (see [Platform UIs](#platform-uis)) |
 
 `make servers` runs three plays in order: every server gets `base`, `firewall`, `power`, `tailscale` and `garage`; then the control plane gets `k3s`; then the workers join it. A worker waits for the control plane's join token, then waits until its node is `Ready`.
 
@@ -307,8 +315,9 @@ The portal's Platform page lists the links in `apps.homelab-ui.values.env.PORTAL
 | Path | Holds | Written by |
 |---|---|---|
 | `postgres/<consumer>` | database password | the cluster |
-| `kafka/<app>` | SCRAM password | the cluster |
+| `kafka/<user>` | SCRAM password of an app, or of `kafka-ui` | the cluster |
 | `oidc/<client>` | the Keycloak client secret of each client that is not public | the cluster |
+| `consoles/cookie` | the key of the consoles' session cookies | the cluster |
 | `keycloak/admin`, `grafana/admin` | bootstrap administrators | the cluster |
 | `garage/cnpg`, `garage/openbao` | Garage keys of the backups | `make openbao` |
 | `alerting`, `apps/<name>`, `mcp/grafana` | what only you can give | you |
@@ -326,13 +335,53 @@ Keycloak's realm `homelab` is rendered from the apps registry:
 - the group `homelab-admins`, which has every role, and the group `homelab-users`, which has the roles in `gitops/local/keycloak/values.yaml` `userRoles`;
 - the public client `portal`, which homelab-ui uses;
 - one service-account client per app with `client:`;
-- the platform clients in `gitops/local/keycloak/values.yaml` `platformClients`, such as `argocd`, `grafana` and `openbao`. Each requires PKCE. A client with `public: true` has no secret and signs in from the browser: Argo CD's UI does, with `enablePKCEAuthentication`.
+- the platform clients in `gitops/local/keycloak/values.yaml` `platformClients`, such as `argocd`, `grafana`, `openbao`, `kafka-ui` and `headlamp`. Each lists its `hosts` and `redirects` and requires PKCE. A client with `public: true` has no secret: Argo CD's UI signs in from the browser with `enablePKCEAuthentication`, and Kafka UI and Headlamp send the PKCE verifier from their server;
+- the client `consoles`, made from the `consoles:` registry with one redirect per console.
 
 New accounts must change their first password and set up TOTP. Sessions last eight hours.
 
 Accounts live in the realm `homelab`: they sign in on the portal or at `https://keycloak.<tailnet>/realms/homelab/account`. The bare `https://keycloak.<tailnet>` opens the admin console of the realm `master`, where only the bootstrap administrator exists.
 
 `make user-add` sends the account and its temporary password to Keycloak in one request, on standard input. Keycloak applies the realm's password policy (12 characters or more, not the username, none of the last 5) and creates nothing when it refuses the password.
+
+### Platform UIs
+
+```text
+ you, in homelab-admins, on the portal's Platform page
+        │ opens https://<name>.<tailnet>
+        ▼
+ ┌─ their own Keycloak sign-in ─────────────┐   ┌─ behind the consoles chart ───────────────┐
+ │ Argo CD · Grafana · OpenBao              │   │ oauth2-proxy per UI, client consoles      │
+ │ Kafka UI   reads Kafka as kafka-ui       │   │   prometheus      ► Prometheus            │
+ │ Headlamp   calls the API with your token │   │   alertmanager    ► Alertmanager          │
+ └──────────────────────┬───────────────────┘   │   alloy           ► Alloy singleton       │
+                        │                       │   alloy-receiver  ► Alloy receiver        │
+                        │                       │   llm             ► llama-swap            │
+                        │                       └─────────────────────┬─────────────────────┘
+                        └────────────► Keycloak realm homelab ◄───────┘
+                                       PKCE, group homelab-admins
+
+ Headlamp ── ID token (audience headlamp) ──► Kubernetes API ──► user oidc:<username>
+                                                                 group oidc:homelab-admins ──► cluster-admin
+```
+
+**Kafka UI** signs in as the public Keycloak client `kafka-ui` and maps the `groups` claim to its role `homelab-admins`, which may view topics, messages, consumer groups, ACLs and the configuration. It shows the cluster read only. It reads Kafka as the KafkaUser `kafka-ui` (SCRAM, `kafka/kafka-ui` in OpenBao), declared under `users:` in `gitops/local/kafka/values.yaml`: describe the cluster, read and describe every topic, describe every consumer group.
+
+**Headlamp** signs in as the public client `headlamp` and has no rights of its own: its service account has no role binding. It sends your ID token to the Kubernetes API, which acts as you:
+
+- The k3s role writes `/etc/rancher/k3s/authentication.yaml` from `k3s_oidc_*` in `ansible/roles/k3s/defaults/main.yml`: the issuer `https://keycloak.<tailnet>/realms/homelab`, the audience `headlamp`, `preferred_username` as the user name and `groups` as the groups, both prefixed `oidc:`. `make servers` applies it and restarts k3s.
+- The ClusterRoleBinding `keycloak-homelab-admins` gives `oidc:homelab-admins` the role `cluster-admin`. It comes from `kubernetes.clusterRoles` in `gitops/local/keycloak/values.yaml`, whose `kubernetes.prefix` matches `k3s_oidc_prefix`.
+- The API audit log names `oidc:<username>`.
+
+**The consoles** are the UIs with no sign-in of their own. The local chart `consoles` reads the `consoles:` registry in `gitops/values.yaml`; each entry gives:
+
+- an oauth2-proxy Deployment, Service and Ingress at `https://<name>.<tailnet>`, in the namespace `consoles`;
+- an upstream at `http://<service>.<namespace>.svc:<port>`;
+- a redirect `https://<name>.<tailnet>/oauth2/callback` on the confidential Keycloak client `consoles`, which they share.
+
+Each proxy uses PKCE and admits only `homelab-admins`. Its session cookie lasts 8 hours and is refreshed with Keycloak every 5 minutes, so a sign-out or a removed group ends access within 5 minutes. The client secret is `oidc/consoles` and the cookie key `consoles/cookie`, both generated in OpenBao.
+
+Prometheus's and Alertmanager's external URLs are their console addresses, so the links in alerts open there. Loki and Tempo are read in Grafana; Garage, CloudNativePG, Strimzi, cert-manager and Reloader have no UI.
 
 ### Data and backups
 
@@ -397,7 +446,8 @@ Alertmanager sends to email and Slack, and pings a healthchecks.io heartbeat. If
 - Pod Security `restricted` everywhere except `tailscale`, `monitoring` and `telemetry`, which need host access.
 - k3s encrypts Secrets at rest and writes an API audit log.
 - Every credential inside the cluster is generated, stored in OpenBao and handed to one consumer. OpenBao policies are least-privilege.
-- Keycloak requires TOTP. Argo CD and OpenBao admit only `homelab-admins`.
+- Keycloak requires TOTP. Argo CD, OpenBao, Headlamp, Kafka UI and the consoles admit only `homelab-admins`.
+- The Kubernetes API accepts Keycloak ID tokens for the audience `headlamp` only, under the prefix `oidc:`, so they never collide with `system:` names.
 
 ### Repository layout
 
@@ -435,6 +485,12 @@ Makefile
 2. Add it under `components:` with its namespace and wave.
 3. A new namespace goes in the `namespaces` chart, and it needs a `podSecurity` entry if `restricted` is too strict.
 4. Pods that must run on the control plane need `nodeSelector` `node-role.kubernetes.io/control-plane: "true"` and a toleration of its taint.
+
+**Add a console**
+
+1. Add `<name>:` under `consoles:` in `gitops/values.yaml`, with the `namespace`, `service` and `port` of the UI.
+2. Add its card to `PORTAL_LINKS`, with `"adminOnly": true`.
+3. Open a pull request to develop, then release. The client `consoles` gains the redirect when Keycloak syncs.
 
 **Add a server**
 
