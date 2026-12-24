@@ -1,7 +1,7 @@
 {{- define "llm-gateway.config" -}}
 model_list:
 {{- range $name, $chain := .Values.models }}
-{{- range $index, $entry := append $chain $.Values.last }}
+{{- range $index, $entry := concat $chain $.Values.fallbacks }}
 {{- $provider := required (printf "llm-gateway: no provider %s" $entry.provider) (index $.Values.providers $entry.provider) }}
   - model_name: {{ $name | quote }}
     litellm_params:
@@ -17,6 +17,7 @@ model_list:
 litellm_settings:
   drop_params: true
   callbacks: [prometheus]
+  require_auth_for_metrics_endpoint: false
 router_settings:
   num_retries: 0
   allowed_fails: 1

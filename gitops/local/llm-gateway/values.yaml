@@ -11,13 +11,22 @@ providers:
     prefix: nvidia_nim
     key: NVIDIA_API_KEY
     timeout: 40
+  gemini:
+    prefix: gemini
+    key: GEMINI_API_KEY
+    timeout: 40
+  groq:
+    prefix: groq
+    key: GROQ_API_KEY
+    timeout: 40
   local:
     prefix: openai
     apiBase: http://llm.llm.svc:8080/v1
     timeout: 110
-last:
-  provider: local
-  model: qwen3.5-0.8b
+fallbacks:
+  - {provider: gemini, model: gemini-3.5-flash-lite}
+  - {provider: groq, model: openai/gpt-oss-120b}
+  - {provider: local, model: qwen3.5-0.8b}
 models:
   nvidia/nemotron-3.5-super-vl-120b-a12b:
     - {provider: nvidia, model: nvidia/nemotron-3.5-super-vl-120b-a12b}
@@ -28,6 +37,7 @@ models:
   nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:
     - {provider: nvidia, model: nvidia/nemotron-3-nano-omni-30b-a3b-reasoning}
   openai/gpt-oss-20b:
+    - {provider: groq, model: openai/gpt-oss-20b}
     - {provider: nvidia, model: nvidia/nemotron-3.5-lightning-30b-a3b}
   deepseek-ai/deepseek-v4.1-flash:
     - {provider: nvidia, model: nvidia/nemotron-3.5-super-vl-120b-a12b}
