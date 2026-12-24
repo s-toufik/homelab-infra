@@ -48,14 +48,13 @@ class ModelMenu:
     def controls(self) -> dict[str, Any]:
         options = {
             option["key"]: {
-                "label": option["label"],
+                "label": option["model"],
                 "params": {self._menu["param"]: option["model"]},
             }
             for option in self._menu["options"]
         }
         control = {
             "label": self._menu["label"],
-            "description": self._menu["description"],
             "default": self._menu["default"],
             "options": options,
         }
