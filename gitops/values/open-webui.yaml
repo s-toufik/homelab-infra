@@ -38,7 +38,7 @@ extraEnvFrom:
       name: open-webui-postgres
 extraEnvVars:
   - name: WEBUI_URL
-    value: https://chat.{{ .site.tailnet }}
+    value: https://ai.{{ .site.tailnet }}
   - name: WEBUI_NAME
     value: Homelab
   - name: WEBUI_SECRET_KEY
@@ -47,7 +47,7 @@ extraEnvVars:
         name: open-webui
         key: WEBUI_SECRET_KEY
   - name: CORS_ALLOW_ORIGIN
-    value: https://chat.{{ .site.tailnet }}
+    value: https://ai.{{ .site.tailnet }}
   - name: HOME
     value: /tmp
   - name: STATIC_DIR
@@ -55,7 +55,7 @@ extraEnvVars:
   - name: ENABLE_PERSISTENT_CONFIG
     value: "false"
   - name: OPENID_REDIRECT_URI
-    value: https://chat.{{ .site.tailnet }}/oauth/oidc/callback
+    value: https://ai.{{ .site.tailnet }}/oauth/oidc/callback
   - name: OAUTH_CODE_CHALLENGE_METHOD
     value: S256
   - name: OAUTH_USERNAME_CLAIM
