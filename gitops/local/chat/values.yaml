@@ -4,13 +4,8 @@ service: open-webui
 servicePort: 80
 modelSync:
   schedule: "*/30 * * * *"
+  gateway: http://llm-gateway.llm.svc/v1
 modelMenu:
   control: model
   param: agent_model
   label: Model
-  default: lightning
-  options:
-    - {key: lightning, model: nvidia/nemotron-3.5-lightning-30b-a3b}
-    - {key: super, model: nvidia/nemotron-3.5-super-vl-120b-a12b}
-    - {key: reasoning, model: nvidia/nemotron-3-nano-omni-30b-a3b-reasoning}
-    - {key: gpt-oss, model: openai/gpt-oss-20b}
