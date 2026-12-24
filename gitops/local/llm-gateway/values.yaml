@@ -1,0 +1,49 @@
+port: 4000
+cooldownSeconds: 60
+resources:
+  requests:
+    cpu: 100m
+    memory: 512Mi
+  limits:
+    memory: 1536Mi
+providers:
+  nvidia:
+    prefix: nvidia_nim
+    key: NVIDIA_API_KEY
+    timeout: 40
+  local:
+    prefix: openai
+    apiBase: http://llm.llm.svc:8080/v1
+    timeout: 110
+last:
+  provider: local
+  model: qwen3.5-0.8b
+models:
+  nvidia/nemotron-3.5-super-vl-120b-a12b:
+    - {provider: nvidia, model: nvidia/nemotron-3.5-super-vl-120b-a12b}
+  nvidia/nemotron-3-ultra-550b-a55b:
+    - {provider: nvidia, model: nvidia/nemotron-3-ultra-550b-a55b}
+  nvidia/nemotron-3.5-lightning-30b-a3b:
+    - {provider: nvidia, model: nvidia/nemotron-3.5-lightning-30b-a3b}
+  nvidia/nemotron-3-nano-omni-30b-a3b-reasoning:
+    - {provider: nvidia, model: nvidia/nemotron-3-nano-omni-30b-a3b-reasoning}
+  openai/gpt-oss-20b:
+    - {provider: nvidia, model: nvidia/nemotron-3.5-lightning-30b-a3b}
+  deepseek-ai/deepseek-v4.1-flash:
+    - {provider: nvidia, model: nvidia/nemotron-3.5-super-vl-120b-a12b}
+  qwen3.5-0.8b:
+    - {provider: nvidia, model: nvidia/nemotron-3.5-lightning-30b-a3b}
+  qwen3-1.7b:
+    - {provider: nvidia, model: qwen/qwen4-35b-a3b}
+  qwen3.5-2b:
+    - {provider: nvidia, model: qwen/qwen4-35b-a3b}
+  qwen3-8b:
+    - {provider: nvidia, model: qwen/qwen4-35b-a3b}
+  qwen3-14b:
+    - {provider: nvidia, model: qwen/qwen4-35b-a3b}
+  lfm2-8b-a1b:
+    - {provider: nvidia, model: nvidia/nemotron-3.5-lightning-30b-a3b}
+  ministral-8b-instruct-2410:
+    - {provider: nvidia, model: nvidia/nemotron-3.5-lightning-30b-a3b}
+  gigachat3.1-10b-a1.8b:
+    - {provider: nvidia, model: nvidia/nemotron-3.5-lightning-30b-a3b}
