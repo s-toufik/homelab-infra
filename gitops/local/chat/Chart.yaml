@@ -1,8 +1,8 @@
 apiVersion: v2
 name: chat
-description: Open WebUI's secrets, its tailnet address, and the agents' Model menu
+description: Open WebUI's secrets, its tailnet address, its gateway key for speech, and the agents' Model menu
 type: application
-version: 1.1.0
+version: 1.2.0
 dependencies:
   - name: lib
     version: 1.0.0

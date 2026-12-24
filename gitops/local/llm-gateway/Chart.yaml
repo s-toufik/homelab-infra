@@ -2,7 +2,7 @@ apiVersion: v2
 name: llm-gateway
 description: LiteLLM in front of every LLM provider, switching to the next when one fails
 type: application
-version: 1.1.0
+version: 1.2.0
 dependencies:
   - name: lib
     version: 1.0.0
