@@ -58,6 +58,12 @@ extraEnvVars:
     value: https://ai.{{ .site.tailnet }}/oauth/oidc/callback
   - name: OAUTH_CODE_CHALLENGE_METHOD
     value: S256
+  - name: ENABLE_API_KEYS
+    value: "true"
+  - name: ENABLE_API_KEYS_ENDPOINT_RESTRICTIONS
+    value: "true"
+  - name: API_KEYS_ALLOWED_ENDPOINTS
+    value: /api/v1/models
   - name: OAUTH_USERNAME_CLAIM
     value: preferred_username
   - name: OAUTH_EMAIL_CLAIM

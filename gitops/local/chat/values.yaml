@@ -2,3 +2,16 @@ host: ai
 client: open-webui
 service: open-webui
 servicePort: 80
+modelSync:
+  schedule: "*/30 * * * *"
+modelMenu:
+  control: model
+  param: agent_model
+  label: Model
+  description: The model the agent thinks with; the gateway falls back to Gemini, Groq, then the local model
+  default: lightning
+  options:
+    - {key: lightning, label: Nemotron Lightning, model: nvidia/nemotron-3.5-lightning-30b-a3b}
+    - {key: super, label: Nemotron Super, model: nvidia/nemotron-3.5-super-vl-120b-a12b}
+    - {key: reasoning, label: Nemotron Nano Reasoning, model: nvidia/nemotron-3-nano-omni-30b-a3b-reasoning}
+    - {key: gpt-oss, label: GPT-OSS 20B, model: openai/gpt-oss-20b}

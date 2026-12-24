@@ -151,9 +151,9 @@ render: ## Render every component and app into .cache/render, with the released 
 lint: ## Lint the YAML, the playbooks, the charts and the tools
 	uv run yamllint -c .yamllint ansible gitops/values tailscale .github
 	cd ansible && uv run ansible-lint
-	uv run ruff format --check tools
-	uv run ruff check tools
-	uv run ty check tools
+	uv run ruff format --check tools gitops/local
+	uv run ruff check tools gitops/local
+	uv run ty check tools gitops/local
 	@for chart in gitops/local/*/; do helm dependency build "$$chart" >/dev/null; done
 	@for chart in gitops/local/*/; do helm lint "$$chart" -f gitops/site.example.yaml -f tools/lint-values.yaml >/dev/null || exit 1; done
 	helm lint gitops -f gitops/versions.yaml -f gitops/site.example.yaml
