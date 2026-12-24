@@ -40,7 +40,7 @@ platformClients:
     redirects:
       - /oidc-callback
   open-webui:
-    hosts: [chat]
+    hosts: [ai]
     scopes: [homelab-api]
     redirects:
       - /oauth/oidc/callback

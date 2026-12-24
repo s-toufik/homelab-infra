@@ -333,7 +333,7 @@ Every job as numbered steps. Each `make` command is followed by the raw commands
 
 ## Talk with the agents
 
-1. Open `https://chat.<tailnet>` and pick **Continue with Keycloak**. The first sign-in makes your Open WebUI account, admin for `homelab-admins`.
+1. Open `https://ai.<tailnet>` and pick **Continue with Keycloak**. The first sign-in makes your Open WebUI account, admin for `homelab-admins`.
 
 2. Check that Open WebUI and chat-bridge run:
 
