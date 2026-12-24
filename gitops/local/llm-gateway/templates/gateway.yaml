@@ -138,6 +138,14 @@ spec:
               - key: app.kubernetes.io/name
                 operator: In
                 values: {{ $callers | sortAlpha | toJson }}
+        {{- range .Values.clients }}
+        - namespaceSelector:
+            matchLabels:
+              kubernetes.io/metadata.name: {{ .namespace }}
+          podSelector:
+            matchLabels:
+              app.kubernetes.io/name: {{ .name }}
+        {{- end }}
         - namespaceSelector:
             matchLabels:
               kubernetes.io/metadata.name: monitoring

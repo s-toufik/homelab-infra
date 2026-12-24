@@ -36,6 +36,8 @@ sso:
 extraEnvFrom:
   - secretRef:
       name: open-webui-postgres
+  - secretRef:
+      name: open-webui-llm-gateway
 extraEnvVars:
   - name: WEBUI_URL
     value: https://ai.{{ .site.tailnet }}
@@ -64,6 +66,22 @@ extraEnvVars:
     value: "true"
   - name: API_KEYS_ALLOWED_ENDPOINTS
     value: /api/v1/models
+  - name: AUDIO_STT_ENGINE
+    value: openai
+  - name: AUDIO_STT_OPENAI_API_BASE_URL
+    value: http://llm-gateway.llm.svc/v1
+  - name: AUDIO_STT_MODEL
+    value: whisper
+  - name: AUDIO_TTS_ENGINE
+    value: openai
+  - name: AUDIO_TTS_OPENAI_API_BASE_URL
+    value: http://llm-gateway.llm.svc/v1
+  - name: AUDIO_TTS_MODEL
+    value: voice
+  - name: AUDIO_TTS_VOICE
+    value: Kore
+  - name: AUDIO_TTS_OPENAI_PARAMS
+    value: '{"response_format": "wav"}'
   - name: OAUTH_USERNAME_CLAIM
     value: preferred_username
   - name: OAUTH_EMAIL_CLAIM

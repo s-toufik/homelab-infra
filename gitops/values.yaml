@@ -367,3 +367,4 @@ serviceMap:
     - {from: homelab-ui, to: keycloak, label: sign-in}
     - {from: agent-toolbox, to: mcp, label: tools}
     - {from: llm-gateway, to: llm, label: last resort}
+    - {from: open-webui, to: llm-gateway, label: speech}
