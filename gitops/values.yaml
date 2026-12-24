@@ -181,9 +181,6 @@ apps:
     calls: [agent-supervisor, agent-observation, agent-analysis, agent-coding, agent-security, agent-kitchen, agent-travel]
     values:
       ingressFrom: [chat, monitoring]
-      env:
-        CHAT_MODELS: nvidia/nemotron-3.5-lightning-30b-a3b,nvidia/nemotron-3.5-super-vl-120b-a12b,nvidia/nemotron-3-ultra-550b-a55b,nvidia/nemotron-3-nano-omni-30b-a3b-reasoning
-        CHAT_DEFAULT_MODEL: nvidia/nemotron-3.5-lightning-30b-a3b
   portal-service:
     description: Each person's preferences
     path: /api/portal
