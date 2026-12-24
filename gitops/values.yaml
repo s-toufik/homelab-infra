@@ -157,7 +157,7 @@ apps:
       env:
         PORTAL_MAP: '{{ include "homelab.map" . }}'
         PORTAL_LINKS: >-
-          [{"label": "Chat", "group": "Apps", "url": "https://chat.{{ .site.tailnet }}", "description": "Talk with the homelab's agents", "issues": "{{ include "homelab.github" . }}/chat-bridge/issues"},
+          [{"label": "Chat", "group": "Apps", "url": "https://ai.{{ .site.tailnet }}", "description": "Talk with the homelab's agents", "issues": "{{ include "homelab.github" . }}/chat-bridge/issues"},
           {"label": "Tasker", "group": "Apps", "url": "https://homelab.{{ .site.tailnet }}/tasker/", "description": "Workflows as cards, run on the server", "issues": "{{ include "homelab.github" . }}/homelab-ui/issues"},
           {"label": "Kitchen", "group": "Apps", "url": "https://homelab.{{ .site.tailnet }}/kitchen/", "description": "Recipes, nutrition and the ingredient catalog", "issues": "{{ include "homelab.github" . }}/homelab-ui/issues"},
           {"label": "Argo CD", "group": "Delivery", "url": "https://argocd.{{ .site.tailnet }}", "description": "Every application, its sync and its health", "adminOnly": true, "issues": "{{ include "homelab.github" . }}/homelab-infra/issues"},

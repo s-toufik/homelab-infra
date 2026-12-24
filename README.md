@@ -15,7 +15,7 @@ Everything that builds and runs the homelab. Two Ubuntu servers join a Tailscale
                               your tailnet
  ┌──────────┐     ┌──────────────────────────────────────────────────────────────────────┐
  │   Mac    │     │  https://homelab.<tailnet>     the apps, behind one name             │
- │          │     │  https://chat.<tailnet>        talk with the agents (Open WebUI)     │
+ │          │     │  https://ai.<tailnet>          talk with the agents (Open WebUI)     │
  │          │     │  https://argocd.<tailnet>      what is deployed, and its state       │
  │ make     ├────►│  https://grafana.<tailnet>     metrics, logs, traces, alerts         │
  │ kubectl  │     │  https://keycloak.<tailnet>    accounts and sign-in                  │
@@ -50,7 +50,7 @@ One server is the **control plane**: it runs the cluster, delivery, secrets and 
 | Address | What | Who |
 |---|---|---|
 | `https://homelab.<tailnet>` | the portal: homelab-ui at `/`, Tasker at `/tasker/`, Kitchen at `/kitchen/`, each app's API under `/api/…` | every tailnet member, then a Keycloak account |
-| `https://chat.<tailnet>` | Open WebUI: conversations with the agents, through chat-bridge | Keycloak, group `homelab-users` or `homelab-admins` |
+| `https://ai.<tailnet>` | Open WebUI: conversations with the agents, through chat-bridge | Keycloak, group `homelab-users` or `homelab-admins` |
 | `https://argocd.<tailnet>` | Argo CD | Keycloak, group `homelab-admins` |
 | `https://grafana.<tailnet>` | Grafana | Keycloak: `homelab-admins` as Admin, everyone else as Viewer |
 | `https://keycloak.<tailnet>/realms/homelab/account` | your account: password, TOTP, sessions | every tailnet member, then a Keycloak account |
@@ -360,7 +360,7 @@ Keycloak's realm `homelab` is rendered from the apps registry:
 ### The chat
 
 ```text
- Browser ── https://chat.<tailnet> ──► Open WebUI (namespace chat) ── sign-in ──► Keycloak, client open-webui
+ Browser ── https://ai.<tailnet> ────► Open WebUI (namespace chat) ── sign-in ──► Keycloak, client open-webui
                                            │  your access token (audience homelab-api, your roles)
                                            │  X-OpenWebUI-Chat-Id
                                            ▼

@@ -2,7 +2,7 @@ apiVersion: v2
 name: keycloak
 description: Keycloak and the homelab realm, declared as code
 type: application
-version: 1.2.0
+version: 1.2.1
 dependencies:
   - name: lib
     version: 1.0.0

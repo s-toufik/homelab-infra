@@ -1,4 +1,4 @@
-host: chat
+host: ai
 client: open-webui
 service: open-webui
 servicePort: 80
