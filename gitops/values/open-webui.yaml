@@ -46,8 +46,12 @@ extraEnvVars:
       secretKeyRef:
         name: open-webui
         key: WEBUI_SECRET_KEY
+  - name: CORS_ALLOW_ORIGIN
+    value: https://chat.{{ .site.tailnet }}
   - name: HOME
     value: /tmp
+  - name: STATIC_DIR
+    value: /app/backend/data/static
   - name: ENABLE_PERSISTENT_CONFIG
     value: "false"
   - name: OPENID_REDIRECT_URI

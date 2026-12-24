@@ -370,7 +370,8 @@ Keycloak's realm `homelab` is rendered from the apps registry:
 - Open WebUI signs in as the Keycloak client `open-webui` and makes `homelab-admins` its admins and `homelab-users` its users; nobody else gets in. It has no password sign-in.
 - Its one connection is chat-bridge, with **OAuth** authentication: every request carries your own access token, so each agent sees you and checks your role itself. Every agent is listed for everyone; one you were not given answers with the reason.
 - The settings come from `gitops/values/open-webui.yaml` at every start (`ENABLE_PERSISTENT_CONFIG=false`): what an admin changes in its admin panel lasts until the next restart. Title, tag, follow-up and autocomplete generation are off, so the agents only answer what you write.
-- Conversations live in its PostgreSQL database `open_webui` (with `pgvector`), the rest on a 2 GiB volume.
+- Its API answers only its own page (`CORS_ALLOW_ORIGIN` is the chat's address), so no other site open in your browser can read it.
+- Conversations live in its PostgreSQL database `open_webui` (with `pgvector`), the rest on a 2 GiB volume. It runs as a non-root user, so the files it prepares at start (`STATIC_DIR`) go on that volume too, not in its read-only code.
 
 New accounts must change their first password and set up TOTP. Sessions last eight hours.
 
