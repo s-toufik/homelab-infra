@@ -4,3 +4,4 @@ probes:
   - bao
   - keycloak
   - homelab
+  - chat

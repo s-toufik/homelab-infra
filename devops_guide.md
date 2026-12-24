@@ -295,7 +295,7 @@ Every job as numbered steps. Each `make` command is followed by the raw commands
 4. Check that every UI answers:
 
    ```bash
-   for name in headlamp kafka-ui prometheus alertmanager alloy alloy-receiver llm; do curl -s -o /dev/null -w "$name %{http_code}\n" https://$name.<tailnet>/; done
+   for name in chat headlamp kafka-ui prometheus alertmanager alloy alloy-receiver llm; do curl -s -o /dev/null -w "$name %{http_code}\n" https://$name.<tailnet>/; done
    ```
 
    Each prints `302` (to Keycloak) or `200`.
@@ -330,6 +330,31 @@ Every job as numbered steps. Each `make` command is followed by the raw commands
    ```bash
    kubectl --context homelab -n argocd get application <app>
    ```
+
+## Talk with the agents
+
+1. Open `https://chat.<tailnet>` and pick **Continue with Keycloak**. The first sign-in makes your Open WebUI account, admin for `homelab-admins`.
+
+2. Check that Open WebUI and chat-bridge run:
+
+   ```bash
+   kubectl --context homelab -n chat get pods
+   kubectl --context homelab -n apps get pods -l app.kubernetes.io/name=chat-bridge
+   ```
+
+3. Check that chat-bridge lists the agents:
+
+   ```bash
+   kubectl --context homelab -n apps port-forward svc/chat-bridge 18006:80
+   ```
+
+   ```bash
+   curl -s http://127.0.0.1:18006/v1/models
+   ```
+
+   Each agent is one model: `supervisor`, `observation`, …
+
+4. Pick an agent in the model list and ask it something. Its progress shows as **Thinking**, then the answer streams.
 
 ## Deploy a snapshot
 
@@ -1074,4 +1099,7 @@ A rebuilt control plane is a new cluster: follow [Reset the homelab](#reset-the-
 | A console answers `403 Forbidden` after signing in | `kubectl --context homelab -n consoles logs deploy/<name> --since=1h` | The account must be in `homelab-admins`. Sign out of Keycloak and in again, so the token carries the group |
 | Headlamp signs in but lists nothing, or says `Unauthorized` | `ssh root@<server>.<tailnet> journalctl -u k3s --since '10 min ago' \| grep -i 'jwt\|oidc'` | The API server must trust Keycloak: [Open a platform UI](#open-a-platform-ui), step 1 |
 | Kafka UI shows the cluster offline | `kubectl --context homelab -n kafka get kafkauser kafka-ui` | The KafkaUser must be `Ready` and its Secret `kafka-user-kafka-ui` synced; restart Kafka UI: `make restart APP=kafka-ui` |
+| Open WebUI answers `400` on signing in | `kubectl --context homelab -n chat logs statefulset/open-webui --since=10m \| grep -i oauth` | The account must be in `homelab-users` or `homelab-admins`; the secret `open-webui` must be synced from `oidc/open-webui` |
+| The chat lists no model | `kubectl --context homelab -n chat logs statefulset/open-webui --since=10m \| grep -i 'connection error'` | chat-bridge must be running in `apps`, and its NetworkPolicy must admit `chat`: `make restart APP=chat-bridge` |
+| An agent answers `no role` in the chat | Keycloak, the account's groups | Give the account the role `agent:<name>` through its group, then sign out of Open WebUI and in again |
 | Pods cannot resolve tailnet names | `kubectl --context homelab -n kube-system get configmap coredns-custom -o yaml` | The `tailscale-config` application must be synced |

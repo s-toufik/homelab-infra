@@ -66,3 +66,48 @@ retry:
     factor: 2
     maxDuration: 5m
 {{- end -}}
+
+{{- define "homelab.github" -}}
+{{- regexReplaceAll "/[^/]+$" (trimSuffix ".git" (required "site.repository is required" .site.repository)) "" -}}
+{{- end -}}
+
+{{- define "homelab.map" -}}
+{{- $nodes := list -}}
+{{- $edges := list -}}
+{{- $owners := dict -}}
+{{- range $name, $app := .apps -}}
+{{- with $app.role -}}{{- $_ := set $owners . $name -}}{{- end -}}
+{{- end -}}
+{{- range $name, $app := .apps -}}
+{{- $node := dict "id" $name "label" $name "kind" ($app.kind | default "app") -}}
+{{- with $app.description -}}{{- $_ := set $node "description" . -}}{{- end -}}
+{{- $nodes = append $nodes $node -}}
+{{- range $target := $app.calls -}}
+{{- $edge := dict "from" $name "to" $target -}}
+{{- with index $.apps $target -}}{{- with .path -}}{{- $_ := set $edge "label" . -}}{{- end -}}{{- end -}}
+{{- $edges = append $edges $edge -}}
+{{- end -}}
+{{- with $app.client -}}
+{{- range $role := .roles -}}
+{{- with index $owners $role -}}{{- $edges = append $edges (dict "from" $name "to" . "label" $role) -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- if $app.database -}}
+{{- $edges = append $edges (dict "from" $name "to" "postgres" "label" "database") -}}
+{{- end -}}
+{{- with $app.kafka -}}
+{{- range .write -}}{{- $edges = append $edges (dict "from" $name "to" "kafka" "label" (printf "writes %s" .)) -}}{{- end -}}
+{{- range .read -}}{{- $edges = append $edges (dict "from" $name "to" "kafka" "label" (printf "reads %s" .)) -}}{{- end -}}
+{{- end -}}
+{{- end -}}
+{{- with .serviceMap -}}
+{{- range $id, $node := .nodes -}}
+{{- $nodes = append $nodes (merge (dict "id" $id) $node) -}}
+{{- end -}}
+{{- range .edges -}}
+{{- $edges = append $edges . -}}
+{{- end -}}
+{{- end -}}
+{{- toJson (dict "nodes" $nodes "edges" $edges) | replace "'" "\\u0027" -}}
+{{- end -}}
+

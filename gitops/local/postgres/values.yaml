@@ -24,6 +24,10 @@ restore:
 databases:
   - name: keycloak
     namespace: identity
+  - name: open-webui
+    namespace: chat
+    extensions:
+      - vector
   - name: mcp
     namespace: llm
     connectTo: kitchen_atelier
