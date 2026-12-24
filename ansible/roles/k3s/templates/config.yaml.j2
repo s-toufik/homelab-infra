@@ -15,6 +15,7 @@ write-kubeconfig-mode: "0600"
 kube-apiserver-arg:
   - admission-control-config-file=/etc/rancher/k3s/pod-security.yaml
   - audit-policy-file=/etc/rancher/k3s/audit-policy.yaml
+  - authentication-config=/etc/rancher/k3s/authentication.yaml
   - audit-log-path=/var/lib/rancher/k3s/server/logs/audit.log
   - audit-log-maxage=30
   - audit-log-maxbackup=10

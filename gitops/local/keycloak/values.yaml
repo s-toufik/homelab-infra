@@ -13,11 +13,11 @@ userRoles:
   - agent:supervisor
 platformClients:
   grafana:
-    host: grafana
+    hosts: [grafana]
     redirects:
       - /login/generic_oauth
   argocd:
-    host: argocd
+    hosts: [argocd]
     public: true
     redirects:
       - /auth/callback
@@ -25,11 +25,28 @@ platformClients:
     localRedirects:
       - http://localhost:8085/auth/callback
   openbao:
-    host: bao
+    hosts: [bao]
     redirects:
       - /ui/vault/auth/oidc/oidc/callback
     localRedirects:
       - http://localhost:8250/oidc/callback
+  kafka-ui:
+    hosts: [kafka-ui]
+    public: true
+    redirects:
+      - /login/oauth2/code/keycloak
+  headlamp:
+    hosts: [headlamp]
+    public: true
+    redirects:
+      - /oidc-callback
+consoles:
+  client: consoles
+  redirect: /oauth2/callback
+kubernetes:
+  prefix: "oidc:"
+  clusterRoles:
+    homelab-admins: cluster-admin
 portal:
   host: homelab
   localOrigins:

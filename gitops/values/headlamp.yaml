@@ -1,0 +1,49 @@
+config:
+  oidc:
+    secret:
+      create: true
+      name: headlamp-oidc
+    clientID: headlamp
+    issuerURL: https://keycloak.{{ .site.tailnet }}/realms/homelab
+    scopes: profile,email,groups
+    callbackURL: https://headlamp.{{ .site.tailnet }}/oidc-callback
+    usePKCE: true
+    autoLogin: true
+clusterRoleBinding:
+  create: false
+podAnnotations:
+  reloader.stakater.com/auto: "true"
+podSecurityContext:
+  seccompProfile:
+    type: RuntimeDefault
+securityContext:
+  runAsNonRoot: true
+  runAsUser: 100
+  runAsGroup: 101
+  privileged: false
+  allowPrivilegeEscalation: false
+  readOnlyRootFilesystem: true
+  capabilities:
+    drop:
+      - ALL
+resources:
+  requests:
+    cpu: 10m
+    memory: 64Mi
+  limits:
+    memory: 256Mi
+ingress:
+  enabled: true
+  ingressClassName: tailscale
+  annotations:
+    tailscale.com/proxy-group: ingress
+    tailscale.com/tags: tag:k8s-ingress
+    tailscale.com/http-redirect: "true"
+  hosts:
+    - host: headlamp.{{ .site.tailnet }}
+      paths:
+        - path: /
+          type: Prefix
+  tls:
+    - hosts:
+        - headlamp.{{ .site.tailnet }}

@@ -25,6 +25,9 @@ Every credential has one source, one policy, an audit trail and a backup. Apps o
 **Why do the Ingresses also answer on port 80?**
 Port 80 only redirects to HTTPS. It lets the Tailscale proxy advertise the Service at once, so the policy approves it and the certificate follows. Without it, an HTTPS-only Service waits for a certificate that waits for the approval.
 
+**Why oauth2-proxy in front of some UIs?**
+Prometheus, Alertmanager, Alloy and llama-swap have no sign-in. One small oauth2-proxy per UI puts Keycloak in front of each, with one shared client and the same rule everywhere: only `homelab-admins` gets through. UIs that sign in with Keycloak themselves (Argo CD, Grafana, OpenBao, Kafka UI, Headlamp) keep their own.
+
 **What happens when the control plane is down?**
 The API, Argo CD, OpenBao, CoreDNS and observation stop. Running pods on the worker keep running, but new connections by Service name fail until it is back. Bring it back first.
 
@@ -37,10 +40,13 @@ The apps and their data services stop. The control plane keeps watching: the pro
 A pull request to develop, then develop to main. The release workflow tags `vX.Y.Z`, and Argo CD follows the newest tag.
 
 **How do I deploy a new version of an app?**
-`make deploy APP=<chart> VERSION=<X.Y.Z>`. It opens a pull request that changes `gitops/releases/<chart>.yaml` and merges itself when CI passes.
+Tag `vX.Y.Z` on the app's main. Its release workflow publishes the image and the chart, then starts the promote workflow here, which opens a pull request that changes `gitops/releases/<chart>.yaml` and merges itself when CI passes. `make deploy APP=<chart> VERSION=<version>` starts the same workflow by hand, for a snapshot or a rollback.
 
 **Why does deploying an app make a homelab-infra release?**
 Argo CD deploys tags, not branches. Each merge to main is tagged, so every deployment is a version you can name and roll back to.
+
+**How do I know a version reached the cluster?**
+Slack says so: `Deployed <app> <X.Y.Z>` for an app and `Deployed homelab-infra <vX.Y.Z>` for a release, once Argo CD has synced it and it is healthy. `make show-versions` lists what runs now.
 
 **How do I try a branch before releasing it?**
 `make pin VERSION=develop`, then `make unpin` once it is released.
@@ -56,8 +62,17 @@ In OpenBao, at the path in the README's secrets table. `make login`, then `bao k
 **Why are some applications `Degraded` after a fresh build?**
 They wait for the secrets only you can give: `alerting`, `apps/notification-service`, `apps/agent-runtime` and `mcp/grafana`.
 
+**How do I restart an app?**
+`make restart APP="<name> <name>"`. It restarts each one and waits for it, and it fails naming any that did not come back. `make logs APP=<name>` shows why.
+
 **How do I reach the Kubernetes API?**
 `make kubeconfig` adds the context `homelab`. It goes through `homelab-api.<tailnet>`, and only tailnet admins get in.
+
+**Where are Prometheus, Alertmanager, Kafka UI and Headlamp?**
+On the portal's Platform page, for `homelab-admins`. Each card opens `https://<name>.<tailnet>` and asks for Keycloak; an account of `homelab-users` is refused.
+
+**How does Headlamp act as me?**
+It sends your Keycloak ID token to the Kubernetes API, which trusts the realm `homelab` for the audience `headlamp` once `make servers` has run. You appear as `oidc:<username>`, and the group `oidc:homelab-admins` is bound to `cluster-admin`. Headlamp's own service account has no rights.
 
 **How do I get a shell on a server?**
 `ssh root@<server>.<tailnet>`. It is Tailscale SSH for tailnet admins; OpenSSH is off.

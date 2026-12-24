@@ -13,14 +13,17 @@ Everything that builds and runs the homelab. Two Ubuntu servers join a Tailscale
 
 ```text
                               your tailnet
- ┌──────────┐     ┌──────────────────────────────────────────────────────────────┐
- │   Mac    │     │  https://homelab.<tailnet>    the apps, behind one name       │
- │          │     │  https://argocd.<tailnet>     what is deployed, and its state  │
- │ make     ├────►│  https://grafana.<tailnet>    metrics, logs, traces, alerts    │
- │ kubectl  │     │  https://keycloak.<tailnet>   accounts and sign-in             │
- │ bao      │     │  https://bao.<tailnet>        secrets (OpenBao)                │
- └──────────┘     │  homelab-api.<tailnet>        Kubernetes API, for admins       │
-                  └──────────────────────────────────────────────────────────────┘
+ ┌──────────┐     ┌──────────────────────────────────────────────────────────────────────┐
+ │   Mac    │     │  https://homelab.<tailnet>     the apps, behind one name             │
+ │          │     │  https://argocd.<tailnet>      what is deployed, and its state       │
+ │ make     ├────►│  https://grafana.<tailnet>     metrics, logs, traces, alerts         │
+ │ kubectl  │     │  https://keycloak.<tailnet>    accounts and sign-in                  │
+ │ bao      │     │  https://bao.<tailnet>         secrets (OpenBao)                     │
+ └──────────┘     │  https://headlamp.<tailnet>    the cluster, acting as you            │
+                  │  https://kafka-ui.<tailnet>    topics and messages, read only        │
+                  │  https://<console>.<tailnet>   Prometheus, Alertmanager, Alloy, LLM  │
+                  │  homelab-api.<tailnet>         Kubernetes API, for admins            │
+                  └──────────────────────────────────────────────────────────────────────┘
 ```
 
 Nothing is published on the internet. Every address is a Tailscale Service with a Tailscale certificate. Plain HTTP on port 80 only redirects to HTTPS.
@@ -28,14 +31,16 @@ Nothing is published on the internet. Every address is a Tailscale Service with 
 One server is the **control plane**: it runs the cluster, delivery, secrets and observation. The other is the **worker**: it runs the data services and the apps.
 
 ```text
-┌──────────────── control plane ─────────────────┐   ┌──────────────────── worker ────────────────────┐
+┌──────────────── control plane ─────────────────┐   ┌──────────────────── worker ─────────────────────┐
 │ k3s server, etcd, taint: control-plane         │   │ k3s agent                                       │
 │                                                │   │                                                 │
 │ Argo CD             OpenBao                    │   │ PostgreSQL (CloudNativePG)   Kafka (Strimzi)    │
 │ Prometheus          Alertmanager    Grafana    │   │ Keycloak                     External Secrets   │
 │ Loki                Tempo           blackbox   │   │ cert-manager                 Reloader           │
 │ Alloy receiver      Alloy singleton            │   │ LLM (llama-swap)             MCP servers        │
-│ Tailscale operator  ingress and API proxies    │   │ the apps: homelab-ui, tasker-service, agents …  │
+│ Tailscale operator  ingress and API proxies    │   │ Headlamp                     Kafka UI           │
+│                                                │   │ consoles (oauth2-proxy)                         │
+│                                                │   │ the apps: homelab-ui, tasker-service, agents …  │
 ├────────────────────────────────────────────────┤   ├─────────────────────────────────────────────────┤
 │ every node: node-exporter, Alloy logs, Garage  │   │ every node: node-exporter, Alloy logs, Garage   │
 └────────────────────────────────────────────────┘   └─────────────────────────────────────────────────┘
@@ -49,6 +54,9 @@ One server is the **control plane**: it runs the cluster, delivery, secrets and 
 | `https://keycloak.<tailnet>/realms/homelab/account` | your account: password, TOTP, sessions | every tailnet member, then a Keycloak account |
 | `https://keycloak.<tailnet>` | Keycloak's admin console, realm `master` | the bootstrap administrator, `keycloak/admin` in OpenBao |
 | `https://bao.<tailnet>` | OpenBao UI and API | Keycloak, group `homelab-admins` |
+| `https://headlamp.<tailnet>` | Headlamp: workloads, logs and events, acting as you on the Kubernetes API | Keycloak, group `homelab-admins` |
+| `https://kafka-ui.<tailnet>` | Kafka UI: topics, messages and consumer groups, read only | Keycloak, group `homelab-admins` |
+| `https://prometheus.<tailnet>`, `alertmanager`, `alloy`, `alloy-receiver`, `llm` | Prometheus, Alertmanager, the two Alloy pipelines and llama-swap, each behind a Keycloak sign-in | Keycloak, group `homelab-admins` |
 | `homelab-api.<tailnet>` | Kubernetes API | tailnet admins, as cluster admin |
 
 ### What you need
@@ -88,7 +96,8 @@ make deps ──► make servers ──► make bootstrap ──► make kubecon
 | Command | Does |
 |---|---|
 | `make status` | the nodes and every Argo CD application |
-| `make deploy APP=<chart> VERSION=<X.Y.Z>` | opens the deployment pull request of an app; it merges itself when CI passes |
+| `make show-versions` | every application with its deployed version, sync, health and images |
+| `make deploy APP=<chart> VERSION=<X.Y.Z>` | opens the deployment pull request of an app, for a snapshot or a rollback (a release tag opens it by itself); it merges itself when CI passes |
 | `make pin VERSION=<git ref>` | deploys homelab-infra at a branch or tag instead of the newest release |
 | `make unpin` | follows the newest release tag again |
 | `make servers [LIMIT=<host>]` | applies the server configuration again |
@@ -99,6 +108,7 @@ make deps ──► make servers ──► make bootstrap ──► make kubecon
 | `make user-disable USER=<name>` | disables an account |
 | `make user-delete USER=<name>` | deletes an account created by mistake |
 | `make logs APP=<name> [LINES=<n>]` | follows the logs of a Deployment, StatefulSet, DaemonSet or pod by its name, in any namespace, from its last 200 lines; one pod of a Deployment with several |
+| `make restart APP="<name> …" [TIMEOUT=<duration>]` | restarts Deployments, StatefulSets or DaemonSets by their names, one by one, waiting up to 180s for each; fails and names the ones that did not come back |
 | `make kafka-consume TOPIC=<topic> APP=<app>` | prints a topic's messages, read with an app's credentials |
 | `make check` | every check CI runs |
 
@@ -108,7 +118,7 @@ Every password, key and client secret inside the cluster is generated there. Onl
 
 | Path | Keys | Used by |
 |---|---|---|
-| `alerting` | `smtpHost`, `smtpUsername`, `smtpPassword`, `emailFrom`, `emailTo`, `slackWebhook`, `slackChannel`, `healthchecksUrl` | Alertmanager |
+| `alerting` | `smtpHost`, `smtpUsername`, `smtpPassword`, `emailFrom`, `emailTo`, `slackWebhook`, `slackChannel`, `healthchecksUrl` | Alertmanager; Argo CD's deployment messages use `slackWebhook` |
 | `apps/notification-service` | `SLACK_BOT_TOKEN`, `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_SENDER` | notification-service |
 | `apps/agent-runtime` | `NVIDIA_LLM_API_KEY` | every agent |
 | `mcp/grafana` | `token`: a Grafana service account token with the Viewer role | the Grafana MCP server |
@@ -155,7 +165,7 @@ Three tools, three jobs:
 | `power` | never sleeps; for `laptop`, ignores the lid and limits the battery charge to 80 % where the firmware exposes `charge_control_end_threshold`; otherwise set the limit in the BIOS |
 | `tailscale` | Tailscale SSH and auto-update, restarts `tailscaled` on failure, a health check that restarts it and reboots as a last resort, turns OpenSSH off |
 | `garage` | Garage S3 on the host, both nodes in one layout with replication factor 2, one bucket and key per consumer |
-| `k3s` | the k3s server on the control plane and an agent on each worker, both on their Tailscale address |
+| `k3s` | the k3s server on the control plane and an agent on each worker, both on their Tailscale address; the API server also accepts Keycloak ID tokens (see [Platform UIs](#platform-uis)) |
 
 `make servers` runs three plays in order: every server gets `base`, `firewall`, `power`, `tailscale` and `garage`; then the control plane gets `k3s`; then the workers join it. A worker waits for the control plane's join token, then waits until its node is `Ready`.
 
@@ -204,14 +214,28 @@ The tailnet policy, `tailscale/policy.hujson`, is applied by the release workflo
                                                       ▼
                                     Argo CD follows the newest v* tag (targetRevision "*")
 
- app repository: tag vX.Y.Z ──► image + chart on GHCR ──► make deploy ──► promote workflow
+ app repository: tag vX.Y.Z ──► release workflow: image + chart on GHCR ──► promote workflow
      ──► pull request "deploy(<chart>): X.Y.Z" on main, auto-merged ──► release ──► Argo CD
+make deploy APP=<chart> VERSION=<version> ──► promote workflow ──► …   (a snapshot, or a rollback)
 ```
 
 - `main` is protected: pull requests only, and the checks `Lint and validate` and `Test the tailnet policy` must pass.
 - The release tag is the version in `pyproject.toml` when it is newer than the last tag. Otherwise it is the next patch, so a deployment pull request also makes a release.
 - A deployment pull request changes only `gitops/releases/<chart>.yaml`. Two deployments of different apps never conflict, and a newer deployment of the same app closes the older pull request.
 - `make pin VERSION=<ref>` points the root application at a branch or tag, for example `develop` to try a change before releasing it. `make unpin` returns to `*`.
+
+**Deployment messages.** Argo CD Notifications posts to the Slack webhook of `alerting` once a new version is synced and healthy:
+
+| Application | Selected by | Trigger | Message |
+|---|---|---|---|
+| every app of the registry | `homelab/kind=app` | `on-deployed` | `Deployed <app> <chart version>` |
+| the root application `homelab` | `homelab/kind=root` | `on-released` | `Deployed homelab-infra <tag>`, or the short commit when no tag points at it |
+
+- Each message links to the application in Argo CD and is sent once per synced revision (`oncePer`). The controller records what it sent in the application's annotation `notified.notifications.argoproj.io`.
+- Components are not selected: a local chart's revision is the homelab-infra commit, so they would speak at every release. The `on-released` message covers them.
+- The triggers, templates and subscriptions live in `gitops/values/argo-cd.yaml` under `notifications`. The secret `argocd-notifications-secret` is an ExternalSecret of the same file.
+- The root application gets its label from `ansible/roles/cluster_bootstrap/tasks/root.yml`. `make bootstrap`, `make pin` and `make unpin` apply it.
+- To add a message: a trigger under `notifications.triggers`, a template under `notifications.templates` written as a Helm raw string (`` {{`…`}} ``), and a subscription with a label selector.
 
 ### The gitops chart
 
@@ -291,8 +315,9 @@ The portal's Platform page lists the links in `apps.homelab-ui.values.env.PORTAL
 | Path | Holds | Written by |
 |---|---|---|
 | `postgres/<consumer>` | database password | the cluster |
-| `kafka/<app>` | SCRAM password | the cluster |
+| `kafka/<user>` | SCRAM password of an app, or of `kafka-ui` | the cluster |
 | `oidc/<client>` | the Keycloak client secret of each client that is not public | the cluster |
+| `consoles/cookie` | the key of the consoles' session cookies | the cluster |
 | `keycloak/admin`, `grafana/admin` | bootstrap administrators | the cluster |
 | `garage/cnpg`, `garage/openbao` | Garage keys of the backups | `make openbao` |
 | `alerting`, `apps/<name>`, `mcp/grafana` | what only you can give | you |
@@ -310,13 +335,53 @@ Keycloak's realm `homelab` is rendered from the apps registry:
 - the group `homelab-admins`, which has every role, and the group `homelab-users`, which has the roles in `gitops/local/keycloak/values.yaml` `userRoles`;
 - the public client `portal`, which homelab-ui uses;
 - one service-account client per app with `client:`;
-- the platform clients in `gitops/local/keycloak/values.yaml` `platformClients`, such as `argocd`, `grafana` and `openbao`. Each requires PKCE. A client with `public: true` has no secret and signs in from the browser: Argo CD's UI does, with `enablePKCEAuthentication`.
+- the platform clients in `gitops/local/keycloak/values.yaml` `platformClients`, such as `argocd`, `grafana`, `openbao`, `kafka-ui` and `headlamp`. Each lists its `hosts` and `redirects` and requires PKCE. A client with `public: true` has no secret: Argo CD's UI signs in from the browser with `enablePKCEAuthentication`, and Kafka UI and Headlamp send the PKCE verifier from their server;
+- the client `consoles`, made from the `consoles:` registry with one redirect per console.
 
 New accounts must change their first password and set up TOTP. Sessions last eight hours.
 
 Accounts live in the realm `homelab`: they sign in on the portal or at `https://keycloak.<tailnet>/realms/homelab/account`. The bare `https://keycloak.<tailnet>` opens the admin console of the realm `master`, where only the bootstrap administrator exists.
 
 `make user-add` sends the account and its temporary password to Keycloak in one request, on standard input. Keycloak applies the realm's password policy (12 characters or more, not the username, none of the last 5) and creates nothing when it refuses the password.
+
+### Platform UIs
+
+```text
+ you, in homelab-admins, on the portal's Platform page
+        │ opens https://<name>.<tailnet>
+        ▼
+ ┌─ their own Keycloak sign-in ─────────────┐   ┌─ behind the consoles chart ───────────────┐
+ │ Argo CD · Grafana · OpenBao              │   │ oauth2-proxy per UI, client consoles      │
+ │ Kafka UI   reads Kafka as kafka-ui       │   │   prometheus      ► Prometheus            │
+ │ Headlamp   calls the API with your token │   │   alertmanager    ► Alertmanager          │
+ └──────────────────────┬───────────────────┘   │   alloy           ► Alloy singleton       │
+                        │                       │   alloy-receiver  ► Alloy receiver        │
+                        │                       │   llm             ► llama-swap            │
+                        │                       └─────────────────────┬─────────────────────┘
+                        └────────────► Keycloak realm homelab ◄───────┘
+                                       PKCE, group homelab-admins
+
+ Headlamp ── ID token (audience headlamp) ──► Kubernetes API ──► user oidc:<username>
+                                                                 group oidc:homelab-admins ──► cluster-admin
+```
+
+**Kafka UI** signs in as the public Keycloak client `kafka-ui` and maps the `groups` claim to its role `homelab-admins`, which may view topics, messages, consumer groups, ACLs and the configuration. It shows the cluster read only. It reads Kafka as the KafkaUser `kafka-ui` (SCRAM, `kafka/kafka-ui` in OpenBao), declared under `users:` in `gitops/local/kafka/values.yaml`: describe the cluster, read and describe every topic, describe every consumer group.
+
+**Headlamp** signs in as the public client `headlamp` and has no rights of its own: its service account has no role binding. It sends your ID token to the Kubernetes API, which acts as you:
+
+- The k3s role writes `/etc/rancher/k3s/authentication.yaml` from `k3s_oidc_*` in `ansible/roles/k3s/defaults/main.yml`: the issuer `https://keycloak.<tailnet>/realms/homelab`, the audience `headlamp`, `preferred_username` as the user name and `groups` as the groups, both prefixed `oidc:`. `make servers` applies it and restarts k3s.
+- The ClusterRoleBinding `keycloak-homelab-admins` gives `oidc:homelab-admins` the role `cluster-admin`. It comes from `kubernetes.clusterRoles` in `gitops/local/keycloak/values.yaml`, whose `kubernetes.prefix` matches `k3s_oidc_prefix`.
+- The API audit log names `oidc:<username>`.
+
+**The consoles** are the UIs with no sign-in of their own. The local chart `consoles` reads the `consoles:` registry in `gitops/values.yaml`; each entry gives:
+
+- an oauth2-proxy Deployment, Service and Ingress at `https://<name>.<tailnet>`, in the namespace `consoles`;
+- an upstream at `http://<service>.<namespace>.svc:<port>`;
+- a redirect `https://<name>.<tailnet>/oauth2/callback` on the confidential Keycloak client `consoles`, which they share.
+
+Each proxy uses PKCE and admits only `homelab-admins`. Its session cookie lasts 8 hours and is refreshed with Keycloak every 5 minutes, so a sign-out or a removed group ends access within 5 minutes. The client secret is `oidc/consoles` and the cookie key `consoles/cookie`, both generated in OpenBao.
+
+Prometheus's and Alertmanager's external URLs are their console addresses, so the links in alerts open there. Loki and Tempo are read in Grafana; Garage, CloudNativePG, Strimzi, cert-manager and Reloader have no UI.
 
 ### Data and backups
 
@@ -381,7 +446,8 @@ Alertmanager sends to email and Slack, and pings a healthchecks.io heartbeat. If
 - Pod Security `restricted` everywhere except `tailscale`, `monitoring` and `telemetry`, which need host access.
 - k3s encrypts Secrets at rest and writes an API audit log.
 - Every credential inside the cluster is generated, stored in OpenBao and handed to one consumer. OpenBao policies are least-privilege.
-- Keycloak requires TOTP. Argo CD and OpenBao admit only `homelab-admins`.
+- Keycloak requires TOTP. Argo CD, OpenBao, Headlamp, Kafka UI and the consoles admit only `homelab-admins`.
+- The Kubernetes API accepts Keycloak ID tokens for the audience `headlamp` only, under the prefix `oidc:`, so they never collide with `system:` names.
 
 ### Repository layout
 
@@ -398,7 +464,7 @@ gitops/
   releases/            one version file per app chart
   templates/           projects, components, apps, shared helpers
 tailscale/policy.hujson
-tools/                 render.py · policy.py · lint-values.yaml
+tools/                 render.py · policy.py · versions.py · lint-values.yaml
 .github/workflows/     check · release · promote
 Makefile
 ```
@@ -419,6 +485,12 @@ Makefile
 2. Add it under `components:` with its namespace and wave.
 3. A new namespace goes in the `namespaces` chart, and it needs a `podSecurity` entry if `restricted` is too strict.
 4. Pods that must run on the control plane need `nodeSelector` `node-role.kubernetes.io/control-plane: "true"` and a toleration of its taint.
+
+**Add a console**
+
+1. Add `<name>:` under `consoles:` in `gitops/values.yaml`, with the `namespace`, `service` and `port` of the UI.
+2. Add its card to `PORTAL_LINKS`, with `"adminOnly": true`.
+3. Open a pull request to develop, then release. The client `consoles` gains the redirect when Keycloak syncs.
 
 **Add a server**
 

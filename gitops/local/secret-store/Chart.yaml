@@ -2,4 +2,4 @@ apiVersion: v2
 name: secret-store
 description: The OpenBao secret store and the password generator of the cluster
 type: application
-version: 1.0.0
+version: 1.1.0

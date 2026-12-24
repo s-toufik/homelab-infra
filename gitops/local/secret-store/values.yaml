@@ -4,6 +4,10 @@ openbao:
   path: kv
   audience: openbao
   role: external-secrets
-password:
-  length: 40
-  digits: 8
+generators:
+  password:
+    length: 40
+    digits: 8
+  cookie:
+    length: 32
+    digits: 8
