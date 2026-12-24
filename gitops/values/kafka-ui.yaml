@@ -1,0 +1,75 @@
+yamlApplicationConfig:
+  kafka:
+    clusters:
+      - name: homelab
+        bootstrapServers: kafka-kafka-bootstrap.kafka.svc:9092
+        readOnly: true
+        properties:
+          security.protocol: SASL_PLAINTEXT
+          sasl.mechanism: SCRAM-SHA-512
+          sasl.jaas.config: org.apache.kafka.common.security.scram.ScramLoginModule required username="kafka-ui" password="${KAFKA_PASSWORD}";
+  auth:
+    type: OAUTH2
+    oauth2:
+      client:
+        keycloak:
+          provider: keycloak
+          clientId: kafka-ui
+          clientAuthenticationMethod: none
+          clientName: Keycloak
+          scope:
+            - openid
+            - profile
+            - groups
+          issuerUri: https://keycloak.{{ .site.tailnet }}/realms/homelab
+          redirectUri: https://kafka-ui.{{ .site.tailnet }}/login/oauth2/code/keycloak
+          userNameAttribute: preferred_username
+          customParams:
+            type: oauth
+            roles-field: groups
+  rbac:
+    roles:
+      - name: homelab-admins
+        clusters:
+          - homelab
+        subjects:
+          - provider: oauth
+            type: role
+            value: homelab-admins
+        permissions:
+          - resource: applicationconfig
+            actions: [view]
+          - resource: clusterconfig
+            actions: [view]
+          - resource: topic
+            value: ".*"
+            actions: [view, messages_read, analysis_view]
+          - resource: consumer
+            value: ".*"
+            actions: [view]
+          - resource: acl
+            actions: [view]
+env:
+  - name: KAFKA_PASSWORD
+    valueFrom:
+      secretKeyRef:
+        name: kafka-user-kafka-ui
+        key: password
+podAnnotations:
+  reloader.stakater.com/auto: "true"
+resources:
+  requests:
+    cpu: 50m
+    memory: 384Mi
+  limits:
+    memory: 768Mi
+ingress:
+  enabled: true
+  ingressClassName: tailscale
+  annotations:
+    tailscale.com/proxy-group: ingress
+    tailscale.com/tags: tag:k8s-ingress
+    tailscale.com/http-redirect: "true"
+  host: kafka-ui.{{ .site.tailnet }}
+  tls:
+    enabled: true

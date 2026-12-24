@@ -19,17 +19,19 @@ spec:
               audiences:
                 - {{ .Values.openbao.audience }}
             expirationSeconds: 600
+{{- range $name, $generator := .Values.generators }}
 ---
 apiVersion: generators.external-secrets.io/v1alpha1
 kind: ClusterGenerator
 metadata:
-  name: password
+  name: {{ $name }}
 spec:
   kind: Password
   generator:
     passwordSpec:
-      length: {{ .Values.password.length }}
-      digits: {{ .Values.password.digits }}
+      length: {{ $generator.length }}
+      digits: {{ $generator.digits }}
       symbols: 0
       noUpper: false
       allowRepeat: true
+{{- end }}

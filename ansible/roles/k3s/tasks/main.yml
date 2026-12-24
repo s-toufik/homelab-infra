@@ -80,6 +80,7 @@
   loop:
     - pod-security.yaml
     - audit-policy.yaml
+    - authentication.yaml
   when: k3s_server
   notify: Restart k3s
 

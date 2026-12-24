@@ -1,0 +1,9 @@
+apiVersion: v2
+name: consoles
+description: A Keycloak sign-in in front of every platform UI that has none of its own
+type: application
+version: 1.0.0
+dependencies:
+  - name: lib
+    version: 1.0.0
+    repository: file://../lib

@@ -7,7 +7,9 @@ Every job as numbered steps. Each `make` command is followed by the raw commands
 - [Prepare a server](#prepare-a-server)
 - [Build the homelab from zero](#build-the-homelab-from-zero)
 - [Check the homelab](#check-the-homelab)
+- [Open a platform UI](#open-a-platform-ui)
 - [Deploy an app](#deploy-an-app)
+- [Deploy a snapshot](#deploy-a-snapshot)
 - [Roll back an app](#roll-back-an-app)
 - [Change the platform](#change-the-platform)
 - [Roll back the platform](#roll-back-the-platform)
@@ -19,6 +21,7 @@ Every job as numbered steps. Each `make` command is followed by the raw commands
 - [Connect to a database](#connect-to-a-database)
 - [Read a Kafka topic](#read-a-kafka-topic)
 - [Read an app's logs](#read-an-apps-logs)
+- [Restart an app](#restart-an-app)
 - [Check the backups](#check-the-backups)
 - [Restore PostgreSQL](#restore-postgresql)
 - [Restore OpenBao](#restore-openbao)
@@ -36,7 +39,7 @@ Every job as numbered steps. Each `make` command is followed by the raw commands
 ## Set up GitHub
 
 1. Create the repository with two branches, `main` and `develop`.
-2. Create a GitHub App for the release bot with `Contents` and `Pull requests` set to read and write, and install it on the repository.
+2. Create a GitHub App for the release bot with `Actions`, `Contents` and `Pull requests` set to read and write, and install it on the repository.
 3. Under Settings, Secrets and variables, Actions, add these secrets:
 
    | Secret | Value |
@@ -49,6 +52,12 @@ Every job as numbered steps. Each `make` command is followed by the raw commands
 4. Add the variable `RELEASE_APP_CLIENT_ID`, set to the GitHub App's client ID.
 5. Under Settings, General, turn on "Allow auto-merge" and "Allow GitHub Actions to create and approve pull requests".
 6. Under Settings, Rules, create the ruleset "Protect main" on `main`. Block deletion and force pushes, require a pull request, and require the checks `Lint and validate` and `Test the tailnet policy`.
+7. In each app's repository, add the secrets `RELEASE_APP_CLIENT_ID` and `RELEASE_APP_PRIVATE_KEY` of the same GitHub App, so a release tag can start the promote workflow here.
+
+   ```bash
+   gh secret set RELEASE_APP_CLIENT_ID -R <owner>/<app>
+   gh secret set RELEASE_APP_PRIVATE_KEY -R <owner>/<app> < <private-key.pem>
+   ```
 
 ## Prepare a server
 
@@ -239,31 +248,71 @@ Every job as numbered steps. Each `make` command is followed by the raw commands
    kubectl --context homelab -n argocd get applications -o custom-columns='NAME:.metadata.name,SYNC:.status.sync.status,HEALTH:.status.health.status,REVISION:.status.sync.revision'
    ```
 
-2. List the pods that are not running:
+2. Show the deployed version of every application:
+
+   ```bash
+   make show-versions
+   ```
+
+   ```bash
+   kubectl --context homelab -n argocd get applications -o json | uv run python tools/versions.py
+   ```
+
+3. List the pods that are not running:
 
    ```bash
    kubectl --context homelab get pods -A | grep -vE 'Running|Completed'
    ```
 
-3. List the secrets that cannot be read:
+4. List the secrets that cannot be read:
 
    ```bash
    kubectl --context homelab get externalsecrets -A | grep -v SecretSynced
    ```
 
-4. Open `https://grafana.<tailnet>`, Alerting, Alert rules.
+5. Open `https://grafana.<tailnet>`, Alerting, Alert rules, or `https://alertmanager.<tailnet>` for the firing alerts and silences.
 
-## Deploy an app
+## Open a platform UI
 
-1. Tag the release in the app's repository and wait for its image and chart on GHCR.
-2. Open the deployment pull request:
+1. Once per control plane, let the Kubernetes API trust Keycloak, which Headlamp needs. k3s restarts:
 
    ```bash
-   make deploy APP=<chart> VERSION=<X.Y.Z>
+   make servers LIMIT=control_plane
    ```
 
    ```bash
-   gh workflow run promote.yml -R <owner>/homelab-infra -f app=<chart> -f version=<X.Y.Z>
+   cd ansible && uv run ansible-playbook playbooks/servers.yml --limit control_plane
+   ```
+
+2. Check that the API server reads the authentication configuration:
+
+   ```bash
+   ssh root@<server>.<tailnet> grep authentication-config /etc/rancher/k3s/config.yaml
+   ```
+
+3. Open `https://homelab.<tailnet>/platform` with an account in `homelab-admins`, and pick a card. Each one opens `https://<name>.<tailnet>` and signs you in with Keycloak.
+
+4. Check that every UI answers:
+
+   ```bash
+   for name in headlamp kafka-ui prometheus alertmanager alloy alloy-receiver llm; do curl -s -o /dev/null -w "$name %{http_code}\n" https://$name.<tailnet>/; done
+   ```
+
+   Each prints `302` (to Keycloak) or `200`.
+
+5. Check what an account of `homelab-users` gets: `403 Forbidden` from the consoles, no role in Kafka UI, and no access in Headlamp.
+
+
+1. Tag the release on the app's `main`:
+
+   ```bash
+   git fetch origin && git tag vX.Y.Z origin/main && git push origin vX.Y.Z
+   ```
+
+2. Wait for the app's release workflow: it publishes the image and the chart on GHCR, then starts homelab-infra's promote workflow by itself.
+
+   ```bash
+   gh run list -R <owner>/<app> --workflow ci.yml --limit 1
    ```
 
 3. Wait for the pull request `deploy(<chart>): <X.Y.Z>` to merge itself:
@@ -272,13 +321,35 @@ Every job as numbered steps. Each `make` command is followed by the raw commands
    gh pr list -R <owner>/homelab-infra --search "deploy(<chart>)"
    ```
 
-4. Wait for the release, then check the app:
+4. Wait for the Slack messages `Deployed homelab-infra <vX.Y.Z>` and `Deployed <app> <X.Y.Z>`, then check the app:
+
+   ```bash
+   make show-versions
+   ```
 
    ```bash
    kubectl --context homelab -n argocd get application <app>
    ```
 
-A snapshot deploys the same way, with `VERSION=<X.Y.Z-snapshot.N>`.
+## Deploy a snapshot
+
+1. Tag a snapshot on the app's `develop` and wait for its image and chart on GHCR:
+
+   ```bash
+   git fetch origin && git tag vX.Y.Z-snapshot.N origin/develop && git push origin vX.Y.Z-snapshot.N
+   ```
+
+2. Deploy it:
+
+   ```bash
+   make deploy APP=<chart> VERSION=<X.Y.Z-snapshot.N>
+   ```
+
+   ```bash
+   gh workflow run promote.yml -R <owner>/homelab-infra -f app=<chart> -f version=<X.Y.Z-snapshot.N>
+   ```
+
+3. Follow steps 3 and 4 of [Deploy an app](#deploy-an-app).
 
 ## Roll back an app
 
@@ -360,7 +431,7 @@ A snapshot deploys the same way, with `VERSION=<X.Y.Z-snapshot.N>`.
    gh pr create --base main --head develop --title "Release <X.Y.Z>"
    ```
 
-9. Follow the newest release again:
+9. Follow the newest release again, and wait for the Slack message `Deployed homelab-infra <vX.Y.Z>`:
 
    ```bash
    make unpin
@@ -605,6 +676,8 @@ A rebuilt control plane is a new cluster: follow [Reset the homelab](#reset-the-
    kubectl --context homelab -n kafka get kafkatopics
    ```
 
+3. Or open `https://kafka-ui.<tailnet>`, Topics, `<topic>`, Messages.
+
 ## Read an app's logs
 
 1. Follow the logs of a Deployment, StatefulSet, DaemonSet or pod, from its last lines:
@@ -623,6 +696,31 @@ A rebuilt control plane is a new cluster: follow [Reset the homelab](#reset-the-
 3. Read the logs of a pod's previous run, after a restart:
 
    ```bash
+   kubectl --context homelab -n <namespace> logs <pod> --all-containers --previous
+   ```
+
+## Restart an app
+
+1. Restart one or more Deployments, StatefulSets or DaemonSets by their names, and wait for each:
+
+   ```bash
+   make restart APP="<name> <name>" TIMEOUT=180s
+   ```
+
+   ```bash
+   kubectl --context homelab get deployments,statefulsets,daemonsets -A --field-selector metadata.name=<name>
+   kubectl --context homelab -n <namespace> rollout restart <kind>/<name>
+   kubectl --context homelab -n <namespace> rollout status <kind>/<name> --timeout=180s
+   ```
+
+2. If it ends with `not back: <name>`, read why:
+
+   ```bash
+   make logs APP=<name>
+   ```
+
+   ```bash
+   kubectl --context homelab -n <namespace> get pods
    kubectl --context homelab -n <namespace> logs <pod> --all-containers --previous
    ```
 
@@ -964,6 +1062,7 @@ A rebuilt control plane is a new cluster: follow [Reset the homelab](#reset-the-
 | The toolbox logs `MCPError: Server returned an error response` for an MCP server | `kubectl --context homelab -n apps port-forward svc/agent-toolbox 18001:80`, then `curl -s http://127.0.0.1:18001/actuator/health` | The server refuses the Host header (`403 forbidden: host not allowed`): its `--allowed-hosts` in `gitops/local/mcp/templates/mcp.yaml` must list `<name>.<namespace>.svc:<port>` |
 | `invalid_request: Missing parameter: code_challenge_method` on signing in | `kubectl --context homelab -n identity logs deploy/keycloak --since=1h \| grep LOGIN_ERROR` | Keycloak requires PKCE from every platform client: the tool must send it. After a client changes, clear the tool's cookies or use a private window |
 | `You don't have access to this` on a portal page | `kubectl --context homelab -n identity logs job/keycloak-realm --tail=20` | The role exists once the realm job has run; sign out of the portal and in again to get it |
+| No Slack message after a deployment | `kubectl --context homelab -n argocd logs deploy/argo-cd-argocd-notifications-controller --since=1h` | The secret `argocd-notifications-secret` must be synced from `alerting` `slackWebhook`. The root application needs its label `homelab/kind=root`: `make unpin` |
 | `sign in to OpenBao first`, or `403 permission denied` from `bao` | `BAO_ADDR=https://bao.<tailnet> bao token lookup` | The sign-in lasts 1 hour: `make login` |
 | `PushSecret` fails with 403 | `kubectl --context homelab -n external-secrets logs deploy/external-secrets` | Apply the OpenBao policies: `make openbao` |
 | The secret store is not ready | `kubectl --context homelab get clustersecretstore openbao` | OpenBao must be initialised and configured: `make openbao` |
@@ -972,4 +1071,7 @@ A rebuilt control plane is a new cluster: follow [Reset the homelab](#reset-the-
 | PostgreSQL never starts, `Permission denied` on stop | `dmesg \| grep 'apparmor="DENIED"'` on the node | k3s must ship a containerd with the stacked AppArmor fix: [Upgrade k3s](#upgrade-k3s), then reboot |
 | A node is `NotReady` | `ssh root@<server>.<tailnet> journalctl -u k3s -n 100` | Check `tailscale status` on it; `make servers LIMIT=<server>` |
 | A worker cannot join | `make servers` output | The control plane must be `Ready` first; run `make servers` again |
+| A console answers `403 Forbidden` after signing in | `kubectl --context homelab -n consoles logs deploy/<name> --since=1h` | The account must be in `homelab-admins`. Sign out of Keycloak and in again, so the token carries the group |
+| Headlamp signs in but lists nothing, or says `Unauthorized` | `ssh root@<server>.<tailnet> journalctl -u k3s --since '10 min ago' \| grep -i 'jwt\|oidc'` | The API server must trust Keycloak: [Open a platform UI](#open-a-platform-ui), step 1 |
+| Kafka UI shows the cluster offline | `kubectl --context homelab -n kafka get kafkauser kafka-ui` | The KafkaUser must be `Ready` and its Secret `kafka-user-kafka-ui` synced; restart Kafka UI: `make restart APP=kafka-ui` |
 | Pods cannot resolve tailnet names | `kubectl --context homelab -n kube-system get configmap coredns-custom -o yaml` | The `tailscale-config` application must be synced |

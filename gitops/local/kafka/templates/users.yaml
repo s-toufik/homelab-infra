@@ -1,16 +1,14 @@
-{{- range $name, $app := .Values.global.apps }}
-{{- with $app.kafka }}
-{{- $key := printf "kafka/%s" $name }}
+{{- define "kafka.user" -}}
+{{- $key := printf "kafka/%s" .name }}
+{{ include "lib.generated" (dict "name" (printf "kafka-user-%s" .name) "namespace" .namespace "key" $key) }}
 ---
-{{ include "lib.generated" (dict "name" (printf "kafka-user-%s" $name) "namespace" $.Release.Namespace "key" $key) }}
----
-{{ include "lib.external" (dict "name" (printf "kafka-user-%s" $name) "namespace" $.Release.Namespace "key" $key) }}
+{{ include "lib.external" (dict "name" (printf "kafka-user-%s" .name) "namespace" .namespace "key" $key) }}
 ---
 apiVersion: kafka.strimzi.io/v1
 kind: KafkaUser
 metadata:
-  name: {{ $name }}
-  namespace: {{ $.Release.Namespace }}
+  name: {{ .name }}
+  namespace: {{ .namespace }}
   labels:
     strimzi.io/cluster: kafka
 spec:
@@ -19,33 +17,26 @@ spec:
     password:
       valueFrom:
         secretKeyRef:
-          name: kafka-user-{{ $name }}
+          name: kafka-user-{{ .name }}
           key: password
   authorization:
     type: simple
     acls:
-      {{- range .read }}
-      - resource:
-          type: topic
-          name: {{ . }}
-          patternType: literal
-        operations: [Read, Describe]
-      {{- end }}
-      {{- range .write }}
-      - resource:
-          type: topic
-          name: {{ . }}
-          patternType: literal
-        operations: [Write, Describe]
-      {{- end }}
-      {{- range .groups }}
-      - resource:
-          type: group
-          name: {{ . }}
-          patternType: literal
-        operations: [Read]
-      {{- end }}
----
-{{ include "lib.external" (dict "name" (printf "%s-kafka" $name) "namespace" "apps" "key" $key "template" (dict "data" (dict "KAFKA_SERVERS" (printf "kafka-kafka-bootstrap.%s.svc:9092" $.Release.Namespace) "KAFKA_USERNAME" $name "KAFKA_PASSWORD" "{{ .password }}" "KAFKA_MECHANISM" "SCRAM-SHA-512"))) }}
+      {{- toYaml .acls | nindent 6 }}
 {{- end }}
+{{- range $name, $app := .Values.global.apps }}
+{{- with $app.kafka }}
+{{- $acls := list }}
+{{- range .read }}{{ $acls = append $acls (dict "resource" (dict "type" "topic" "name" . "patternType" "literal") "operations" (list "Read" "Describe")) }}{{ end }}
+{{- range .write }}{{ $acls = append $acls (dict "resource" (dict "type" "topic" "name" . "patternType" "literal") "operations" (list "Write" "Describe")) }}{{ end }}
+{{- range .groups }}{{ $acls = append $acls (dict "resource" (dict "type" "group" "name" . "patternType" "literal") "operations" (list "Read")) }}{{ end }}
+---
+{{ include "kafka.user" (dict "name" $name "namespace" $.Release.Namespace "acls" $acls) }}
+---
+{{ include "lib.external" (dict "name" (printf "%s-kafka" $name) "namespace" "apps" "key" (printf "kafka/%s" $name) "template" (dict "data" (dict "KAFKA_SERVERS" (printf "kafka-kafka-bootstrap.%s.svc:9092" $.Release.Namespace) "KAFKA_USERNAME" $name "KAFKA_PASSWORD" "{{ .password }}" "KAFKA_MECHANISM" "SCRAM-SHA-512"))) }}
+{{- end }}
+{{- end }}
+{{- range $name, $user := .Values.users }}
+---
+{{ include "kafka.user" (dict "name" $name "namespace" $.Release.Namespace "acls" $user.acls) }}
 {{- end }}
