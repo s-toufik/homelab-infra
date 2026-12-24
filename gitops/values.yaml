@@ -9,6 +9,7 @@ podSecurity:
   telemetry: privileged
   headlamp: restricted
   consoles: restricted
+  chat: restricted
   apps: restricted
 components:
   namespaces:
@@ -118,6 +119,13 @@ components:
     namespace: consoles
     wave: 15
     chart: local
+  chat:
+    namespace: chat
+    wave: 15
+    chart: local
+  open-webui:
+    namespace: chat
+    wave: 20
 consoles:
   prometheus:
     namespace: monitoring
@@ -141,28 +149,41 @@ consoles:
     port: 8080
 apps:
   homelab-ui:
+    kind: ui
+    description: The portal, Tasker and Kitchen, signed in with Keycloak
+    calls: [portal-service, tasker-service, notification-service, kitchen-atelier]
     path: /
     values:
       env:
+        PORTAL_MAP: '{{ include "homelab.map" . }}'
         PORTAL_LINKS: >-
-          [{"label": "Argo CD", "group": "Delivery", "url": "https://argocd.{{ .site.tailnet }}", "description": "Every application, its sync and its health", "adminOnly": true},
-          {"label": "Headlamp", "group": "Cluster", "url": "https://headlamp.{{ .site.tailnet }}", "description": "Workloads, logs and events, acting as you", "adminOnly": true},
-          {"label": "Grafana", "group": "Observability", "url": "https://grafana.{{ .site.tailnet }}", "description": "Dashboards, logs, traces and alerts"},
-          {"label": "Prometheus", "group": "Observability", "url": "https://prometheus.{{ .site.tailnet }}", "description": "Metrics, scrape targets and alert rules", "adminOnly": true},
-          {"label": "Alertmanager", "group": "Observability", "url": "https://alertmanager.{{ .site.tailnet }}", "description": "Firing alerts and silences", "adminOnly": true},
-          {"label": "Alloy metrics", "group": "Observability", "url": "https://alloy.{{ .site.tailnet }}", "description": "The pipeline of cluster metrics and events", "adminOnly": true},
-          {"label": "Alloy receiver", "group": "Observability", "url": "https://alloy-receiver.{{ .site.tailnet }}", "description": "The pipeline of the applications' traces, metrics and logs", "adminOnly": true},
-          {"label": "Kafka UI", "group": "Data", "url": "https://kafka-ui.{{ .site.tailnet }}", "description": "Topics, messages and consumer groups, read only", "adminOnly": true},
-          {"label": "llama-swap", "group": "AI", "url": "https://llm.{{ .site.tailnet }}", "description": "Local models, which one is loaded and its logs", "adminOnly": true},
-          {"label": "OpenBao", "group": "Secrets", "url": "https://bao.{{ .site.tailnet }}", "description": "Secrets and policies, signed in with Keycloak", "adminOnly": true},
-          {"label": "Your account", "group": "Identity", "url": "https://keycloak.{{ .site.tailnet }}/realms/homelab/account", "description": "Your password, two-factor codes and sessions"},
-          {"label": "Keycloak admin", "group": "Identity", "url": "https://keycloak.{{ .site.tailnet }}/admin/master/console/", "description": "The admin console, for the bootstrap administrator", "adminOnly": true}]
+          [{"label": "Chat", "group": "Apps", "url": "https://chat.{{ .site.tailnet }}", "description": "Talk with the homelab's agents", "issues": "{{ include "homelab.github" . }}/chat-bridge/issues"},
+          {"label": "Tasker", "group": "Apps", "url": "https://homelab.{{ .site.tailnet }}/tasker/", "description": "Workflows as cards, run on the server", "issues": "{{ include "homelab.github" . }}/homelab-ui/issues"},
+          {"label": "Kitchen", "group": "Apps", "url": "https://homelab.{{ .site.tailnet }}/kitchen/", "description": "Recipes, nutrition and the ingredient catalog", "issues": "{{ include "homelab.github" . }}/homelab-ui/issues"},
+          {"label": "Argo CD", "group": "Delivery", "url": "https://argocd.{{ .site.tailnet }}", "description": "Every application, its sync and its health", "adminOnly": true, "issues": "{{ include "homelab.github" . }}/homelab-infra/issues"},
+          {"label": "Headlamp", "group": "Cluster", "url": "https://headlamp.{{ .site.tailnet }}", "description": "Workloads, logs and events, acting as you", "adminOnly": true, "issues": "{{ include "homelab.github" . }}/homelab-infra/issues"},
+          {"label": "Grafana", "group": "Observability", "url": "https://grafana.{{ .site.tailnet }}", "description": "Dashboards, logs, traces and alerts", "issues": "{{ include "homelab.github" . }}/homelab-infra/issues"},
+          {"label": "Prometheus", "group": "Observability", "url": "https://prometheus.{{ .site.tailnet }}", "description": "Metrics, scrape targets and alert rules", "adminOnly": true, "issues": "{{ include "homelab.github" . }}/homelab-infra/issues"},
+          {"label": "Alertmanager", "group": "Observability", "url": "https://alertmanager.{{ .site.tailnet }}", "description": "Firing alerts and silences", "adminOnly": true, "issues": "{{ include "homelab.github" . }}/homelab-infra/issues"},
+          {"label": "Alloy metrics", "group": "Observability", "url": "https://alloy.{{ .site.tailnet }}", "description": "The pipeline of cluster metrics and events", "adminOnly": true, "issues": "{{ include "homelab.github" . }}/homelab-infra/issues"},
+          {"label": "Alloy receiver", "group": "Observability", "url": "https://alloy-receiver.{{ .site.tailnet }}", "description": "The pipeline of the applications' traces, metrics and logs", "adminOnly": true, "issues": "{{ include "homelab.github" . }}/homelab-infra/issues"},
+          {"label": "Kafka UI", "group": "Data", "url": "https://kafka-ui.{{ .site.tailnet }}", "description": "Topics, messages and consumer groups, read only", "adminOnly": true, "issues": "{{ include "homelab.github" . }}/homelab-infra/issues"},
+          {"label": "llama-swap", "group": "AI", "url": "https://llm.{{ .site.tailnet }}", "description": "Local models, which one is loaded and its logs", "adminOnly": true, "issues": "{{ include "homelab.github" . }}/homelab-infra/issues"},
+          {"label": "OpenBao", "group": "Secrets", "url": "https://bao.{{ .site.tailnet }}", "description": "Secrets and policies, signed in with Keycloak", "adminOnly": true, "issues": "{{ include "homelab.github" . }}/homelab-infra/issues"},
+          {"label": "Your account", "group": "Identity", "url": "https://keycloak.{{ .site.tailnet }}/realms/homelab/account", "description": "Your password, two-factor codes and sessions", "issues": "{{ include "homelab.github" . }}/homelab-infra/issues"},
+          {"label": "Keycloak admin", "group": "Identity", "url": "https://keycloak.{{ .site.tailnet }}/admin/master/console/", "description": "The admin console, for the bootstrap administrator", "adminOnly": true, "issues": "{{ include "homelab.github" . }}/homelab-infra/issues"}]
+  chat-bridge:
+    description: The agents as an OpenAI-compatible API, for Open WebUI
+    calls: [agent-supervisor, agent-observation, agent-analysis, agent-coding, agent-security, agent-kitchen, agent-travel]
+    values:
+      ingressFrom: [chat, monitoring]
   portal-service:
+    description: Each person's preferences
     path: /api/portal
     role: app:portal
-    extraRoles: [app:issues]
     database: true
   tasker-service:
+    description: Workflows of cards, their schedules and runs
     path: /api/tasker
     role: app:tasker
     database: true
@@ -172,6 +193,7 @@ apps:
       write:
         - notifications
   notification-service:
+    description: Sends the notifications of the workflows
     path: /api/notifications
     role: app:notifications
     database: true
@@ -184,14 +206,20 @@ apps:
         - notification-service
     secrets: true
   kitchen-atelier:
+    description: Recipes, ingredients and nutrition
     path: /api/kitchen
     role: app:kitchen
     database: true
   agent-toolbox:
+    kind: tool
+    description: The tools the agents call
     path: /api/toolbox
     role: tool:use
   agent-supervisor:
     chart: agent-runtime
+    kind: agent
+    description: Answers, and hands what needs the homelab's data or tools to the other agents
+    calls: [llm]
     path: /api/agents/supervisor
     role: agent:supervisor
     database: true
@@ -203,6 +231,9 @@ apps:
     secrets: agent-runtime
   agent-observation:
     chart: agent-runtime
+    kind: agent
+    description: Reads metrics, logs, traces and dashboards
+    calls: [llm]
     path: /api/agents/observation
     role: agent:observation
     database: true
@@ -214,6 +245,9 @@ apps:
     secrets: agent-runtime
   agent-analysis:
     chart: agent-runtime
+    kind: agent
+    description: Queries PostgreSQL and MongoDB and computes figures
+    calls: [llm]
     path: /api/agents/analysis
     role: agent:analysis
     database: true
@@ -225,6 +259,9 @@ apps:
     secrets: agent-runtime
   agent-coding:
     chart: agent-runtime
+    kind: agent
+    description: Reads and writes files and runs Python
+    calls: [llm]
     path: /api/agents/coding
     role: agent:coding
     database: true
@@ -236,6 +273,9 @@ apps:
     secrets: agent-runtime
   agent-security:
     chart: agent-runtime
+    kind: agent
+    description: Checks accounts, access and suspicious activity
+    calls: [llm]
     path: /api/agents/security
     role: agent:security
     database: true
@@ -247,6 +287,9 @@ apps:
     secrets: agent-runtime
   agent-kitchen:
     chart: agent-runtime
+    kind: agent
+    description: Plans meals, adapts recipes and computes quantities
+    calls: [llm]
     path: /api/agents/kitchen
     role: agent:kitchen
     database: true
@@ -258,6 +301,9 @@ apps:
     secrets: agent-runtime
   agent-travel:
     chart: agent-runtime
+    kind: agent
+    description: Plans trips, routes and budgets
+    calls: [llm]
     path: /api/agents/travel
     role: agent:travel
     database: true
@@ -267,3 +313,34 @@ apps:
       env:
         AGENT: travel
     secrets: agent-runtime
+serviceMap:
+  nodes:
+    open-webui:
+      label: Open WebUI
+      kind: ui
+      description: The chat, signed in with Keycloak
+    keycloak:
+      label: Keycloak
+      kind: platform
+      description: Accounts, groups and roles; signs every call
+    postgres:
+      label: PostgreSQL
+      kind: data
+      description: One database per app
+    kafka:
+      label: Kafka
+      kind: data
+      description: Topics between the apps
+    llm:
+      label: llama-swap
+      kind: platform
+      description: The local models
+    mcp:
+      label: MCP servers
+      kind: tool
+      description: Grafana and PostgreSQL, for the toolbox
+  edges:
+    - {from: open-webui, to: chat-bridge, label: /v1/chat/completions}
+    - {from: open-webui, to: keycloak, label: sign-in}
+    - {from: homelab-ui, to: keycloak, label: sign-in}
+    - {from: agent-toolbox, to: mcp, label: tools}

@@ -1,0 +1,1 @@
+{{ include "lib.ingress" (dict "name" "chat" "namespace" .Release.Namespace "host" .Values.host "paths" (list (dict "service" .Values.service "port" .Values.servicePort))) }}

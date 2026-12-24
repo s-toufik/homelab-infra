@@ -50,6 +50,9 @@ charts:
   headlamp:
     repo: https://kubernetes-sigs.github.io/headlamp/
     version: 0.46.0
+  open-webui:
+    repo: https://helm.openwebui.com/
+    version: 19.3.0
 images:
   openbao: quay.io/openbao/openbao:2.7.3
   rclone: docker.io/rclone/rclone:1.76.1

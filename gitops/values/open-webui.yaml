@@ -1,0 +1,134 @@
+image:
+  useSlim: true
+ollama:
+  enabled: false
+pipelines:
+  enabled: false
+websocket:
+  enabled: true
+  manager: ""
+  redis:
+    enabled: false
+enableOpenaiApi: true
+openaiBaseApiUrl: http://chat-bridge.apps.svc/v1
+openaiApiKey: ""
+persistence:
+  enabled: true
+  size: 2Gi
+copyAppData:
+  command: [sh, -c, cp -R -n /app/backend/data/. /tmp/app-data/]
+sso:
+  enabled: true
+  enableSignup: true
+  enableRoleManagement: true
+  oidc:
+    enabled: true
+    clientId: open-webui
+    clientExistingSecret: open-webui
+    clientExistingSecretKey: OAUTH_CLIENT_SECRET
+    providerUrl: https://keycloak.{{ .site.tailnet }}/realms/homelab/.well-known/openid-configuration
+    providerName: Keycloak
+    scopes: openid email profile groups
+  roleManagement:
+    rolesClaim: groups
+    allowedRoles: homelab-users,homelab-admins
+    adminRoles: homelab-admins
+extraEnvFrom:
+  - secretRef:
+      name: open-webui-postgres
+extraEnvVars:
+  - name: WEBUI_URL
+    value: https://chat.{{ .site.tailnet }}
+  - name: WEBUI_NAME
+    value: Homelab
+  - name: WEBUI_SECRET_KEY
+    valueFrom:
+      secretKeyRef:
+        name: open-webui
+        key: WEBUI_SECRET_KEY
+  - name: HOME
+    value: /tmp
+  - name: ENABLE_PERSISTENT_CONFIG
+    value: "false"
+  - name: OPENID_REDIRECT_URI
+    value: https://chat.{{ .site.tailnet }}/oauth/oidc/callback
+  - name: OAUTH_CODE_CHALLENGE_METHOD
+    value: S256
+  - name: OAUTH_USERNAME_CLAIM
+    value: preferred_username
+  - name: OAUTH_EMAIL_CLAIM
+    value: preferred_username
+  - name: ENABLE_LOGIN_FORM
+    value: "false"
+  - name: ENABLE_PASSWORD_AUTH
+    value: "false"
+  - name: ENABLE_SIGNUP
+    value: "false"
+  - name: OPENAI_API_CONFIGS
+    value: '{"0": {"enable": true, "auth_type": "system_oauth", "connection_type": "external"}}'
+  - name: BYPASS_MODEL_ACCESS_CONTROL
+    value: "true"
+  - name: ENABLE_FORWARD_USER_INFO_HEADERS
+    value: "true"
+  - name: ENABLE_TITLE_GENERATION
+    value: "false"
+  - name: ENABLE_TAGS_GENERATION
+    value: "false"
+  - name: ENABLE_FOLLOW_UP_GENERATION
+    value: "false"
+  - name: ENABLE_AUTOCOMPLETE_GENERATION
+    value: "false"
+  - name: ENABLE_RETRIEVAL_QUERY_GENERATION
+    value: "false"
+  - name: ENABLE_SEARCH_QUERY_GENERATION
+    value: "false"
+  - name: ENABLE_CODE_INTERPRETER
+    value: "false"
+  - name: ENABLE_MEMORIES
+    value: "false"
+  - name: ENABLE_COMMUNITY_SHARING
+    value: "false"
+  - name: ENABLE_ADMIN_CHAT_ACCESS
+    value: "false"
+  - name: ENABLE_VERSION_UPDATE_CHECK
+    value: "false"
+  - name: VECTOR_DB
+    value: pgvector
+  - name: PGVECTOR_CREATE_EXTENSION
+    value: "false"
+podAnnotations:
+  reloader.stakater.com/auto: "true"
+podSecurityContext:
+  runAsNonRoot: true
+  runAsUser: 1000
+  runAsGroup: 1000
+  fsGroup: 1000
+  seccompProfile:
+    type: RuntimeDefault
+containerSecurityContext:
+  allowPrivilegeEscalation: false
+  capabilities:
+    drop:
+      - ALL
+startupProbe:
+  httpGet:
+    path: /health
+    port: http
+  periodSeconds: 5
+  failureThreshold: 60
+readinessProbe:
+  httpGet:
+    path: /health
+    port: http
+  periodSeconds: 10
+livenessProbe:
+  httpGet:
+    path: /health
+    port: http
+  periodSeconds: 30
+resources:
+  requests:
+    cpu: 100m
+    memory: 512Mi
+  limits:
+    memory: 1536Mi

@@ -28,6 +28,9 @@ Port 80 only redirects to HTTPS. It lets the Tailscale proxy advertise the Servi
 **Why oauth2-proxy in front of some UIs?**
 Prometheus, Alertmanager, Alloy and llama-swap have no sign-in. One small oauth2-proxy per UI puts Keycloak in front of each, with one shared client and the same rule everywhere: only `homelab-admins` gets through. UIs that sign in with Keycloak themselves (Argo CD, Grafana, OpenBao, Kafka UI, Headlamp) keep their own.
 
+**Why Open WebUI for the chat?**
+It is a complete chat interface, kept up by its own project. chat-bridge only turns the agents into an OpenAI-compatible API, so the agents stay as they are and the chat can follow Open WebUI's releases.
+
 **What happens when the control plane is down?**
 The API, Argo CD, OpenBao, CoreDNS and observation stop. Running pods on the worker keep running, but new connections by Service name fail until it is back. Bring it back first.
 
@@ -70,6 +73,12 @@ They wait for the secrets only you can give: `alerting`, `apps/notification-serv
 
 **Where are Prometheus, Alertmanager, Kafka UI and Headlamp?**
 On the portal's Platform page, for `homelab-admins`. Each card opens `https://<name>.<tailnet>` and asks for Keycloak; an account of `homelab-users` is refused.
+
+**How does the chat know who I am?**
+Open WebUI signs you in with Keycloak and sends your own access token with each message. chat-bridge passes it to the agent, which checks that you have its role `agent:<name>`, as it does for every caller.
+
+**Where do I report a problem with a UI?**
+On its card on the portal's Platform page: **Issues** opens the GitHub issues of the repository behind it.
 
 **How does Headlamp act as me?**
 It sends your Keycloak ID token to the Kubernetes API, which trusts the realm `homelab` for the audience `headlamp` once `make servers` has run. You appear as `oidc:<username>`, and the group `oidc:homelab-admins` is bound to `cluster-admin`. Headlamp's own service account has no rights.

@@ -19,6 +19,13 @@ spec:
   owner: {{ $role }}
   cluster:
     name: postgres
+  {{- with .extensions }}
+  extensions:
+    {{- range . }}
+    - name: {{ . }}
+      ensure: present
+    {{- end }}
+  {{- end }}
 {{- end }}
 ---
 {{ include "lib.external" (dict "name" (printf "%s-postgres" .name) "namespace" .namespace "key" $key "template" (dict "data" (dict "DATABASE_HOST" $host "DATABASE_PORT" "5432" "DATABASE_NAME" $database "DATABASE_USER" $role "DATABASE_PASSWORD" "{{ .password }}" "DATABASE_URL" (printf "postgresql://%s:{{ .password | urlquery }}@%s:5432/%s?sslmode=require" $role $host $database)))) }}
