@@ -9,7 +9,6 @@ userRoles:
   - app:tasker
   - app:kitchen
   - app:portal
-  - app:issues
   - agent:supervisor
 platformClients:
   grafana:
@@ -40,6 +39,11 @@ platformClients:
     public: true
     redirects:
       - /oidc-callback
+  open-webui:
+    hosts: [chat]
+    scopes: [homelab-api]
+    redirects:
+      - /oauth/oidc/callback
 consoles:
   client: consoles
   redirect: /oauth2/callback

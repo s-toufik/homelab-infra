@@ -26,8 +26,8 @@ spec:
     helm:
       releaseName: {{ $name }}
       valuesObject:
-        {{- $values := tpl (toYaml ($app.values | default dict)) (dict "site" $.Values.site "Template" $.Template) | fromYaml }}
-        {{- $_ := set $values "global" (dict "site" $.Values.site "cluster" "homelab" "app" (omit $app "chart" "values")) }}
+        {{- $values := tpl (toYaml ($app.values | default dict)) (dict "site" $.Values.site "apps" $.Values.apps "serviceMap" $.Values.serviceMap "Template" $.Template) | fromYaml }}
+        {{- $_ := set $values "global" (dict "site" $.Values.site "cluster" "homelab" "app" (omit $app "chart" "values" "kind" "description" "calls")) }}
         {{- toYaml $values | nindent 8 }}
   syncPolicy:
     {{- include "homelab.syncPolicy" . | nindent 4 }}

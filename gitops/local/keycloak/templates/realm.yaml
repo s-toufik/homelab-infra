@@ -129,7 +129,7 @@ data:
         attributes:
           pkce.code.challenge.method: S256
           post.logout.redirect.uris: {{ $origins | join "/*##" }}/*
-        defaultClientScopes: [basic, profile, email, roles, groups]
+        defaultClientScopes: {{ concat (list "basic" "profile" "email" "roles" "groups") ($client.scopes | default list) | toJson }}
       {{- end }}
       {{- range $name, $client := $appClients }}
       - clientId: {{ $name }}

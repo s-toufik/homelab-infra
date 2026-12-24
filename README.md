@@ -15,6 +15,7 @@ Everything that builds and runs the homelab. Two Ubuntu servers join a Tailscale
                               your tailnet
  ┌──────────┐     ┌──────────────────────────────────────────────────────────────────────┐
  │   Mac    │     │  https://homelab.<tailnet>     the apps, behind one name             │
+ │          │     │  https://chat.<tailnet>        talk with the agents (Open WebUI)     │
  │          │     │  https://argocd.<tailnet>      what is deployed, and its state       │
  │ make     ├────►│  https://grafana.<tailnet>     metrics, logs, traces, alerts         │
  │ kubectl  │     │  https://keycloak.<tailnet>    accounts and sign-in                  │
@@ -39,7 +40,7 @@ One server is the **control plane**: it runs the cluster, delivery, secrets and 
 │ Loki                Tempo           blackbox   │   │ cert-manager                 Reloader           │
 │ Alloy receiver      Alloy singleton            │   │ LLM (llama-swap)             MCP servers        │
 │ Tailscale operator  ingress and API proxies    │   │ Headlamp                     Kafka UI           │
-│                                                │   │ consoles (oauth2-proxy)                         │
+│                                                │   │ consoles (oauth2-proxy)      Open WebUI         │
 │                                                │   │ the apps: homelab-ui, tasker-service, agents …  │
 ├────────────────────────────────────────────────┤   ├─────────────────────────────────────────────────┤
 │ every node: node-exporter, Alloy logs, Garage  │   │ every node: node-exporter, Alloy logs, Garage   │
@@ -48,7 +49,8 @@ One server is the **control plane**: it runs the cluster, delivery, secrets and 
 
 | Address | What | Who |
 |---|---|---|
-| `https://homelab.<tailnet>` | the portal: homelab-ui at `/`, each app's API under `/api/…` | every tailnet member, then a Keycloak account |
+| `https://homelab.<tailnet>` | the portal: homelab-ui at `/`, Tasker at `/tasker/`, Kitchen at `/kitchen/`, each app's API under `/api/…` | every tailnet member, then a Keycloak account |
+| `https://chat.<tailnet>` | Open WebUI: conversations with the agents, through chat-bridge | Keycloak, group `homelab-users` or `homelab-admins` |
 | `https://argocd.<tailnet>` | Argo CD | Keycloak, group `homelab-admins` |
 | `https://grafana.<tailnet>` | Grafana | Keycloak: `homelab-admins` as Admin, everyone else as Viewer |
 | `https://keycloak.<tailnet>/realms/homelab/account` | your account: password, TOTP, sessions | every tailnet member, then a Keycloak account |
@@ -269,7 +271,7 @@ The local charts:
 | `namespaces` | every namespace and its Pod Security level |
 | `tailscale-config` | the proxy groups, their placement, and tailnet name resolution in CoreDNS |
 | `secret-store` | the `openbao` ClusterSecretStore and the password generator |
-| `postgres` | the PostgreSQL cluster, its backups, one database and role per consumer |
+| `postgres` | the PostgreSQL cluster, its backups, one database and role per consumer, with the extensions it lists |
 | `kafka` | the Kafka cluster, its topics, one SCRAM user per app |
 | `keycloak` | Keycloak and the `homelab` realm as code |
 | `observability` | alert rules, Alertmanager routes, tailnet probes |
@@ -277,6 +279,7 @@ The local charts:
 | `llm` | llama-swap, loading local models on demand |
 | `mcp` | the Grafana and PostgreSQL MCP servers |
 | `portal` | the `homelab` Ingress routing each path to its app, and the apps' own secrets |
+| `chat` | Open WebUI's secrets and its `chat` Ingress |
 | `lib` | shared templates: Ingress, ExternalSecret, PushSecret |
 
 ### The apps registry
@@ -288,16 +291,31 @@ An app is a key under `apps:` in `gitops/values.yaml`. Each field gives it somet
 | `path` | a route on `https://homelab.<tailnet><path>` |
 | `role` | a Keycloak realm role that callers need |
 | `extraRoles` | more Keycloak realm roles the app checks itself, for some of its routes |
+| `description`, `kind`, `calls` | its box on the portal's Map: what it does, its column (`app` by default, or `ui`, `agent`, `tool`), and the apps or Map nodes it calls |
 | `database: true` | a PostgreSQL database and role, as the Secret `<app>-postgres` |
 | `kafka.read`, `kafka.write`, `kafka.groups` | a SCRAM user with those ACLs, as the Secret `<app>-kafka` |
 | `client.roles` | a Keycloak service account with those roles, as the Secret `<app>-oidc` |
 | `secrets: true` or `secrets: <name>` | the Secret `<app>-secrets` or `<name>-secrets`, from OpenBao `apps/<app>` or `apps/<name>` |
 | `chart` | the chart to use when its name differs from the app's: the agents share `agent-runtime` |
-| `values` | extra values for the app's chart; `{{ .site.tailnet }}` and the other `site` fields can be used in them |
+| `values` | extra values for the app's chart; `{{ .site.tailnet }}`, the other `site` fields, `{{ include "homelab.github" . }}` (the GitHub owner of `site.repository`) and `{{ include "homelab.map" . }}` can be used in them |
 
 Each app's chart receives `global.site`, `global.cluster` and `global.app`.
 
-The portal's Platform page lists the links in `apps.homelab-ui.values.env.PORTAL_LINKS`: a JSON list where each link has a `label`, an `https` `url`, a `group`, a `description` and, for the admins' tools, `"adminOnly": true`. nginx serves it as written, so it holds no `'`, `$` or `\`. To add a link, add one object to the list.
+The portal reads two lists from homelab-ui's environment, in `apps.homelab-ui.values.env`:
+
+- `PORTAL_LINKS`, the Platform page's cards: a JSON list where each card has a `label`, an `https` `url`, a `group`, a `description`, `issues` (the GitHub issues of the repository behind it) and, for the admins' tools, `"adminOnly": true`. The cards of the group `Apps` (Chat, Tasker, Kitchen) are also the portal's apps in its sidebar, on Today and on Center. To add a card, add one object to the list.
+- `PORTAL_MAP`, the Map page, rendered by `homelab.map` from the registry:
+
+```text
+ apps.<name>.description, kind ───────────────► a box per app
+ apps.<name>.calls ───────────────────────────► an arrow to each, labelled with its path
+ apps.<name>.client.roles ────────────────────► an arrow to the app owning each role
+ apps.<name>.database ────────────────────────► an arrow to PostgreSQL
+ apps.<name>.kafka.read, write ───────────────► an arrow to Kafka, labelled with the topic
+ serviceMap.nodes, serviceMap.edges ──────────► what is not an app: Open WebUI, Keycloak, PostgreSQL, Kafka, llama-swap
+```
+
+A new app appears on the Map once its entry is in the registry; give it a `description`, and `calls` for what it calls over HTTP without a client role.
 
 ### Secrets
 
@@ -318,6 +336,7 @@ The portal's Platform page lists the links in `apps.homelab-ui.values.env.PORTAL
 | `kafka/<user>` | SCRAM password of an app, or of `kafka-ui` | the cluster |
 | `oidc/<client>` | the Keycloak client secret of each client that is not public | the cluster |
 | `consoles/cookie` | the key of the consoles' session cookies | the cluster |
+| `open-webui/secret-key` | Open WebUI's session signing key | the cluster |
 | `keycloak/admin`, `grafana/admin` | bootstrap administrators | the cluster |
 | `garage/cnpg`, `garage/openbao` | Garage keys of the backups | `make openbao` |
 | `alerting`, `apps/<name>`, `mcp/grafana` | what only you can give | you |
@@ -333,10 +352,25 @@ Keycloak's realm `homelab` is rendered from the apps registry:
 
 - one realm role per app `role:` and per entry of its `extraRoles:`;
 - the group `homelab-admins`, which has every role, and the group `homelab-users`, which has the roles in `gitops/local/keycloak/values.yaml` `userRoles`;
-- the public client `portal`, which homelab-ui uses;
+- the public client `portal`, which homelab-ui's three apps use, back at `/`, `/tasker/` or `/kitchen/`;
 - one service-account client per app with `client:`;
-- the platform clients in `gitops/local/keycloak/values.yaml` `platformClients`, such as `argocd`, `grafana`, `openbao`, `kafka-ui` and `headlamp`. Each lists its `hosts` and `redirects` and requires PKCE. A client with `public: true` has no secret: Argo CD's UI signs in from the browser with `enablePKCEAuthentication`, and Kafka UI and Headlamp send the PKCE verifier from their server;
+- the platform clients in `gitops/local/keycloak/values.yaml` `platformClients`, such as `argocd`, `grafana`, `openbao`, `kafka-ui`, `headlamp` and `open-webui`. Each lists its `hosts` and `redirects` and requires PKCE; `scopes` adds client scopes to its tokens. A client with `public: true` has no secret: Argo CD's UI signs in from the browser with `enablePKCEAuthentication`, and Kafka UI and Headlamp send the PKCE verifier from their server;
 - the client `consoles`, made from the `consoles:` registry with one redirect per console.
+
+### The chat
+
+```text
+ Browser ── https://chat.<tailnet> ──► Open WebUI (namespace chat) ── sign-in ──► Keycloak, client open-webui
+                                           │  your access token (audience homelab-api, your roles)
+                                           │  X-OpenWebUI-Chat-Id
+                                           ▼
+                              chat-bridge.apps.svc /v1 ── api2a ──► agent-<name>.apps.svc ── checks agent:<name>
+```
+
+- Open WebUI signs in as the Keycloak client `open-webui` and makes `homelab-admins` its admins and `homelab-users` its users; nobody else gets in. It has no password sign-in.
+- Its one connection is chat-bridge, with **OAuth** authentication: every request carries your own access token, so each agent sees you and checks your role itself. Every agent is listed for everyone; one you were not given answers with the reason.
+- The settings come from `gitops/values/open-webui.yaml` at every start (`ENABLE_PERSISTENT_CONFIG=false`): what an admin changes in its admin panel lasts until the next restart. Title, tag, follow-up and autocomplete generation are off, so the agents only answer what you write.
+- Conversations live in its PostgreSQL database `open_webui` (with `pgvector`), the rest on a 2 GiB volume.
 
 New accounts must change their first password and set up TOTP. Sessions last eight hours.
 
@@ -446,7 +480,8 @@ Alertmanager sends to email and Slack, and pings a healthchecks.io heartbeat. If
 - Pod Security `restricted` everywhere except `tailscale`, `monitoring` and `telemetry`, which need host access.
 - k3s encrypts Secrets at rest and writes an API audit log.
 - Every credential inside the cluster is generated, stored in OpenBao and handed to one consumer. OpenBao policies are least-privilege.
-- Keycloak requires TOTP. Argo CD, OpenBao, Headlamp, Kafka UI and the consoles admit only `homelab-admins`.
+- Keycloak requires TOTP. Argo CD, OpenBao, Headlamp, Kafka UI and the consoles admit only `homelab-admins`; Open WebUI admits `homelab-users` and `homelab-admins`.
+- chat-bridge admits calls from the `chat` namespace only, and holds no credential: the agents check the caller's own token.
 - The Kubernetes API accepts Keycloak ID tokens for the audience `headlamp` only, under the prefix `oidc:`, so they never collide with `system:` names.
 
 ### Repository layout
@@ -474,8 +509,8 @@ Makefile
 **Add an app**
 
 1. Publish its image and chart to `ghcr.io/<owner>` from the app's repository.
-2. Add it under `apps:` in `gitops/values.yaml` with the fields it needs.
-3. Add `gitops/releases/<chart>.yaml` with `version: <X.Y.Z>`.
+2. Add it under `apps:` in `gitops/values.yaml` with the fields it needs, and a `description` for the Map.
+3. Its first release adds `gitops/releases/<chart>.yaml` through the promote pull request; until then Argo CD skips it.
 4. If it has `secrets:`, store them with `make secret-set SECRET=apps/<name> KEYS="…"`.
 5. Open a pull request to develop, then release.
 
@@ -486,10 +521,15 @@ Makefile
 3. A new namespace goes in the `namespaces` chart, and it needs a `podSecurity` entry if `restricted` is too strict.
 4. Pods that must run on the control plane need `nodeSelector` `node-role.kubernetes.io/control-plane: "true"` and a toleration of its taint.
 
+**Add a homelab UI to the Platform page**
+
+1. Add its card to `PORTAL_LINKS`, with its group, its description, its `issues` (`{{ include "homelab.github" . }}/<repository>/issues`) and, for admins' tools, `"adminOnly": true`. A card in the group `Apps` is also one of the portal's apps.
+2. Open a pull request to develop, then release.
+
 **Add a console**
 
 1. Add `<name>:` under `consoles:` in `gitops/values.yaml`, with the `namespace`, `service` and `port` of the UI.
-2. Add its card to `PORTAL_LINKS`, with `"adminOnly": true`.
+2. Add its card to `PORTAL_LINKS`, with `"adminOnly": true` and its `issues`.
 3. Open a pull request to develop, then release. The client `consoles` gains the redirect when Keycloak syncs.
 
 **Add a server**

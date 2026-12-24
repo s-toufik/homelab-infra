@@ -1,0 +1,9 @@
+apiVersion: v2
+name: chat
+description: The secrets and the tailnet address of Open WebUI
+type: application
+version: 1.0.0
+dependencies:
+  - name: lib
+    version: 1.0.0
+    repository: file://../lib

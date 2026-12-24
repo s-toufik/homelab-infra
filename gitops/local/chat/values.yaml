@@ -1,0 +1,4 @@
+host: chat
+client: open-webui
+service: open-webui
+servicePort: 80
