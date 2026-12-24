@@ -1,6 +1,6 @@
 [project]
 name = "homelab-infra"
-version = "2.6.0"
+version = "2.6.2"
 requires-python = ">=3.13"
 
 [tool.uv]
