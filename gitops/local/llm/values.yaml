@@ -2,6 +2,6 @@ storage: 100Gi
 resources:
   requests:
     cpu: "1"
-    memory: 8Gi
+    memory: 2Gi
   limits:
-    memory: 26Gi
+    memory: 4Gi

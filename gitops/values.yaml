@@ -101,6 +101,10 @@ components:
     namespace: llm
     wave: 10
     chart: local
+  llm-gateway:
+    namespace: llm
+    wave: 15
+    chart: local
   mcp:
     namespace: llm
     wave: 15
@@ -219,7 +223,7 @@ apps:
     chart: agent-runtime
     kind: agent
     description: Answers, and hands what needs the homelab's data or tools to the other agents
-    calls: [llm]
+    calls: [llm-gateway]
     path: /api/agents/supervisor
     role: agent:supervisor
     database: true
@@ -228,12 +232,14 @@ apps:
     values:
       env:
         AGENT: supervisor
-    secrets: agent-runtime
+        HOMELAB_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
+        NVIDIA_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
+    secrets: llm-gateway
   agent-observation:
     chart: agent-runtime
     kind: agent
     description: Reads metrics, logs, traces and dashboards
-    calls: [llm]
+    calls: [llm-gateway]
     path: /api/agents/observation
     role: agent:observation
     database: true
@@ -242,12 +248,14 @@ apps:
     values:
       env:
         AGENT: observation
-    secrets: agent-runtime
+        HOMELAB_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
+        NVIDIA_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
+    secrets: llm-gateway
   agent-analysis:
     chart: agent-runtime
     kind: agent
     description: Queries PostgreSQL and MongoDB and computes figures
-    calls: [llm]
+    calls: [llm-gateway]
     path: /api/agents/analysis
     role: agent:analysis
     database: true
@@ -256,12 +264,14 @@ apps:
     values:
       env:
         AGENT: analysis
-    secrets: agent-runtime
+        HOMELAB_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
+        NVIDIA_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
+    secrets: llm-gateway
   agent-coding:
     chart: agent-runtime
     kind: agent
     description: Reads and writes files and runs Python
-    calls: [llm]
+    calls: [llm-gateway]
     path: /api/agents/coding
     role: agent:coding
     database: true
@@ -270,12 +280,14 @@ apps:
     values:
       env:
         AGENT: coding
-    secrets: agent-runtime
+        HOMELAB_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
+        NVIDIA_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
+    secrets: llm-gateway
   agent-security:
     chart: agent-runtime
     kind: agent
     description: Checks accounts, access and suspicious activity
-    calls: [llm]
+    calls: [llm-gateway]
     path: /api/agents/security
     role: agent:security
     database: true
@@ -284,12 +296,14 @@ apps:
     values:
       env:
         AGENT: security
-    secrets: agent-runtime
+        HOMELAB_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
+        NVIDIA_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
+    secrets: llm-gateway
   agent-kitchen:
     chart: agent-runtime
     kind: agent
     description: Plans meals, adapts recipes and computes quantities
-    calls: [llm]
+    calls: [llm-gateway]
     path: /api/agents/kitchen
     role: agent:kitchen
     database: true
@@ -298,12 +312,14 @@ apps:
     values:
       env:
         AGENT: kitchen
-    secrets: agent-runtime
+        HOMELAB_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
+        NVIDIA_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
+    secrets: llm-gateway
   agent-travel:
     chart: agent-runtime
     kind: agent
     description: Plans trips, routes and budgets
-    calls: [llm]
+    calls: [llm-gateway]
     path: /api/agents/travel
     role: agent:travel
     database: true
@@ -312,7 +328,9 @@ apps:
     values:
       env:
         AGENT: travel
-    secrets: agent-runtime
+        HOMELAB_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
+        NVIDIA_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
+    secrets: llm-gateway
 serviceMap:
   nodes:
     open-webui:
@@ -331,6 +349,10 @@ serviceMap:
       label: Kafka
       kind: data
       description: Topics between the apps
+    llm-gateway:
+      label: LLM gateway
+      kind: platform
+      description: LiteLLM, one address for every LLM provider, switching to the next when one fails
     llm:
       label: llama-swap
       kind: platform
@@ -344,3 +366,4 @@ serviceMap:
     - {from: open-webui, to: keycloak, label: sign-in}
     - {from: homelab-ui, to: keycloak, label: sign-in}
     - {from: agent-toolbox, to: mcp, label: tools}
+    - {from: llm-gateway, to: llm, label: last resort}
