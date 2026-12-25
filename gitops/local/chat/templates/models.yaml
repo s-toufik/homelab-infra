@@ -6,7 +6,7 @@ metadata:
 data:
   sync_models.py: |
 {{ .Files.Get "files/sync_models.py" | indent 4 }}
-  menu.json: {{ toJson .Values.modelMenu | quote }}
+  menus.json: {{ toJson .Values.menus | quote }}
   agents.json: {{ include "chat.agents" . | quote }}
 ---
 apiVersion: batch/v1

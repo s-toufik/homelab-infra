@@ -37,7 +37,7 @@ extraEnvFrom:
   - secretRef:
       name: open-webui-postgres
   - secretRef:
-      name: open-webui-llm-gateway
+      name: open-webui-llm-client
 extraEnvVars:
   - name: WEBUI_URL
     value: https://ai.{{ .site.tailnet }}
@@ -69,13 +69,13 @@ extraEnvVars:
   - name: AUDIO_STT_ENGINE
     value: openai
   - name: AUDIO_STT_OPENAI_API_BASE_URL
-    value: http://llm-gateway.llm.svc/v1
+    value: http://agent-llm.apps.svc/v1
   - name: AUDIO_STT_MODEL
     value: whisper
   - name: AUDIO_TTS_ENGINE
     value: openai
   - name: AUDIO_TTS_OPENAI_API_BASE_URL
-    value: http://llm-gateway.llm.svc/v1
+    value: http://agent-llm.apps.svc/v1
   - name: AUDIO_TTS_MODEL
     value: voice
   - name: AUDIO_TTS_VOICE

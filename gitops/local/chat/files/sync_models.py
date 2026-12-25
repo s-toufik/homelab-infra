@@ -63,9 +63,10 @@ class LlmGateway:
 
 
 class ModelMenu:
-    def __init__(self, menu: dict[str, Any], models: list[str]) -> None:
+    def __init__(self, control: str, menu: dict[str, Any], models: list[str]) -> None:
         if not models:
             raise ValueError("The LLM gateway serves no chat model")
+        self._control = control
         self._menu = menu
         self._models = models
 
@@ -84,7 +85,31 @@ class ModelMenu:
             "default": option_key(self._models[0]),
             "options": options,
         }
-        return {self._menu["control"]: control}
+        return {self._control: control}
+
+
+class ThinkingMenu:
+    def __init__(self, control: str, menu: dict[str, Any]) -> None:
+        values = [level["value"] for level in menu["levels"]]
+        if menu["default"] not in values:
+            raise ValueError(f"The default thinking {menu['default']!r} is not a level")
+        self._control = control
+        self._menu = menu
+
+    def controls(self) -> dict[str, Any]:
+        options = {
+            option_key(level["value"]): {
+                "label": level["label"],
+                "params": {self._menu["param"]: level["value"]},
+            }
+            for level in self._menu["levels"]
+        }
+        control = {
+            "label": self._menu["label"],
+            "default": option_key(self._menu["default"]),
+            "options": options,
+        }
+        return {self._control: control}
 
 
 def option_key(model: str) -> str:
@@ -113,8 +138,11 @@ def main() -> None:
     gateway = LlmGateway(
         os.environ["LLM_GATEWAY_URL"], os.environ["LLM_GATEWAY_API_KEY"]
     )
-    menu = json.loads((CONFIG / "menu.json").read_text())
-    controls = ModelMenu(menu, gateway.chat_models()).controls()
+    menus = json.loads((CONFIG / "menus.json").read_text())
+    controls = {
+        **ModelMenu("model", menus["model"], gateway.chat_models()).controls(),
+        **ThinkingMenu("thinking", menus["thinking"]).controls(),
+    }
     for agent in json.loads((CONFIG / "agents.json").read_text()):
         existing = open_webui.model(agent["id"])
         open_webui.save(

@@ -4,8 +4,17 @@ service: open-webui
 servicePort: 80
 modelSync:
   schedule: "*/30 * * * *"
-  gateway: http://llm-gateway.llm.svc/v1
-modelMenu:
-  control: model
-  param: agent_model
-  label: Model
+  gateway: http://agent-llm.apps.svc/v1
+menus:
+  model:
+    param: agent_model
+    label: Model
+  thinking:
+    param: agent_thinking
+    label: Thinking
+    default: none
+    levels:
+      - {value: none, label: "Off"}
+      - {value: low, label: Low}
+      - {value: medium, label: Medium}
+      - {value: high, label: High}
