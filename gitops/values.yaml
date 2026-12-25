@@ -101,10 +101,6 @@ components:
     namespace: llm
     wave: 10
     chart: local
-  llm-gateway:
-    namespace: llm
-    wave: 15
-    chart: local
   mcp:
     namespace: llm
     wave: 15
@@ -236,7 +232,7 @@ apps:
     chart: agent-runtime
     kind: agent
     description: Answers, and hands what needs the homelab's data or tools to the other agents
-    calls: [llm-gateway, agent-llm]
+    calls: [agent-llm]
     path: /api/agents/supervisor
     role: agent:supervisor
     database: true
@@ -250,7 +246,7 @@ apps:
     chart: agent-runtime
     kind: agent
     description: Reads metrics, logs, traces and dashboards
-    calls: [llm-gateway, agent-llm]
+    calls: [agent-llm]
     path: /api/agents/observation
     role: agent:observation
     database: true
@@ -264,7 +260,7 @@ apps:
     chart: agent-runtime
     kind: agent
     description: Queries PostgreSQL and MongoDB and computes figures
-    calls: [llm-gateway, agent-llm]
+    calls: [agent-llm]
     path: /api/agents/analysis
     role: agent:analysis
     database: true
@@ -278,7 +274,7 @@ apps:
     chart: agent-runtime
     kind: agent
     description: Reads and writes files and runs Python
-    calls: [llm-gateway, agent-llm]
+    calls: [agent-llm]
     path: /api/agents/coding
     role: agent:coding
     database: true
@@ -292,7 +288,7 @@ apps:
     chart: agent-runtime
     kind: agent
     description: Checks accounts, access and suspicious activity
-    calls: [llm-gateway, agent-llm]
+    calls: [agent-llm]
     path: /api/agents/security
     role: agent:security
     database: true
@@ -306,7 +302,7 @@ apps:
     chart: agent-runtime
     kind: agent
     description: Plans meals, adapts recipes and computes quantities
-    calls: [llm-gateway, agent-llm]
+    calls: [agent-llm]
     path: /api/agents/kitchen
     role: agent:kitchen
     database: true
@@ -320,7 +316,7 @@ apps:
     chart: agent-runtime
     kind: agent
     description: Plans trips, routes and budgets
-    calls: [llm-gateway, agent-llm]
+    calls: [agent-llm]
     path: /api/agents/travel
     role: agent:travel
     database: true
@@ -348,10 +344,6 @@ serviceMap:
       label: Kafka
       kind: data
       description: Topics between the apps
-    llm-gateway:
-      label: LLM gateway
-      kind: platform
-      description: LiteLLM, one address for every LLM provider, switching to the next when one fails
     llm:
       label: llama-swap
       kind: platform
@@ -365,6 +357,5 @@ serviceMap:
     - {from: open-webui, to: keycloak, label: sign-in}
     - {from: homelab-ui, to: keycloak, label: sign-in}
     - {from: agent-toolbox, to: mcp, label: tools}
-    - {from: llm-gateway, to: llm, label: last resort}
     - {from: agent-llm, to: llm, label: local models}
     - {from: open-webui, to: agent-llm, label: speech, model menu}
