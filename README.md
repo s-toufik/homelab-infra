@@ -23,6 +23,7 @@ Everything that builds and runs the homelab. Two Ubuntu servers join a Tailscale
  └──────────┘     │  https://headlamp.<tailnet>    the cluster, acting as you            │
                   │  https://kafka-ui.<tailnet>    topics and messages, read only        │
                   │  https://<console>.<tailnet>   Prometheus, Alertmanager, Alloy, LLM  │
+                  │  https://llm-gateway.<tailnet> models, keys, spend (agent-llm)      │
                   │  homelab-api.<tailnet>         Kubernetes API, for admins            │
                   └──────────────────────────────────────────────────────────────────────┘
 ```
@@ -41,7 +42,7 @@ One server is the **control plane**: it runs the cluster, delivery, secrets and 
 │ Alloy receiver      Alloy singleton            │   │ LLM (llama-swap)             MCP servers        │
 │ Tailscale operator  ingress and API proxies    │   │ Headlamp                     Kafka UI           │
 │                                                │   │ consoles (oauth2-proxy)      Open WebUI         │
-│                                                │   │ the apps: homelab-ui, tasker-service, agents …  │
+│                                                │   │ the apps: homelab-ui, agent-llm, agents …       │
 ├────────────────────────────────────────────────┤   ├─────────────────────────────────────────────────┤
 │ every node: node-exporter, Alloy logs, Garage  │   │ every node: node-exporter, Alloy logs, Garage   │
 └────────────────────────────────────────────────┘   └─────────────────────────────────────────────────┘
@@ -59,6 +60,7 @@ One server is the **control plane**: it runs the cluster, delivery, secrets and 
 | `https://headlamp.<tailnet>` | Headlamp: workloads, logs and events, acting as you on the Kubernetes API | Keycloak, group `homelab-admins` |
 | `https://kafka-ui.<tailnet>` | Kafka UI: topics, messages and consumer groups, read only | Keycloak, group `homelab-admins` |
 | `https://prometheus.<tailnet>`, `alertmanager`, `alloy`, `alloy-receiver`, `llm` | Prometheus, Alertmanager, the two Alloy pipelines and llama-swap, each behind a Keycloak sign-in | Keycloak, group `homelab-admins` |
+| `https://llm-gateway.<tailnet>/ui/` | agent-llm's admin UI: models, client keys, spend and request logs; sign in to it as `admin` with `UI_PASSWORD` from `apps/agent-llm` | Keycloak, group `homelab-admins` |
 | `homelab-api.<tailnet>` | Kubernetes API | tailnet admins, as cluster admin |
 
 ### What you need
@@ -122,7 +124,7 @@ Every password, key and client secret inside the cluster is generated there. Onl
 |---|---|---|
 | `alerting` | `smtpHost`, `smtpUsername`, `smtpPassword`, `emailFrom`, `emailTo`, `slackWebhook`, `slackChannel`, `healthchecksUrl` | Alertmanager; Argo CD's deployment messages use `slackWebhook` |
 | `apps/notification-service` | `SLACK_BOT_TOKEN`, `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `SMTP_SENDER` | notification-service |
-| `apps/agent-runtime` | `NVIDIA_LLM_API_KEY` | every agent |
+| `llm-gateway` | `NVIDIA_API_KEY`, `GROQ_API_KEY`, `GEMINI_API_KEY` | agent-llm, the LLM gateway |
 | `mcp/grafana` | `token`: a Grafana service account token with the Viewer role | the Grafana MCP server |
 
 Until a path exists, the apps that read it stay `Degraded` in Argo CD.
@@ -245,7 +247,7 @@ make deploy APP=<chart> VERSION=<version> ──► promote workflow ──► �
 
 | File | Holds |
 |---|---|
-| `values.yaml` `components:` | name → `namespace`, `wave`, `chart: local` for a chart of `gitops/local/`, `keepOnDelete` for data the cluster must not lose when its Application goes |
+| `values.yaml` `components:` | name (never an app's name: Argo CD names each Application after it, and the chart refuses a name used twice) → `namespace`, `wave`, `chart: local` for a chart of `gitops/local/`, `keepOnDelete` for data the cluster must not lose when its Application goes |
 | `values.yaml` `apps:` | the apps registry, below |
 | `values.yaml` `podSecurity:` | the Pod Security level of a namespace; `restricted` unless listed |
 | `versions.yaml` | `charts:` repository and version of each third-party chart, `images:` of the local charts |
@@ -261,7 +263,7 @@ Every Application syncs automatically, prunes, heals drift, applies server-side 
 | −50 … −25 | namespaces, monitoring CRDs, Argo CD, Tailscale operator, tailnet proxies |
 | −20 … −10 | External Secrets, Reloader, cert-manager, OpenBao, the secret store |
 | 0 … 5 | Prometheus stack, Loki, Tempo, blackbox exporter, CloudNativePG, Strimzi, PostgreSQL, Kafka, alerting, Alloy, OpenBao backups |
-| 10 … 15 | Keycloak, LLM, MCP servers, portal |
+| 10 … 15 | Keycloak, LLM, MCP servers, portal, agent-llm's keys |
 | apps | every app, once the platform is there |
 
 The local charts:
@@ -277,6 +279,7 @@ The local charts:
 | `observability` | alert rules, Alertmanager routes, tailnet probes |
 | `openbao-backup` | the daily OpenBao snapshot to Garage |
 | `llm` | llama-swap, loading local models on demand |
+| `agent-llm-keys` | the keys of agent-llm and of each client it serves, generated in OpenBao, and the Secret `agent-llm-keys` that gathers them with your provider keys |
 | `mcp` | the Grafana and PostgreSQL MCP servers |
 | `portal` | the `homelab` Ingress routing each path to its app, and the apps' own secrets |
 | `chat` | Open WebUI's secrets and its `chat` Ingress |
@@ -291,7 +294,7 @@ An app is a key under `apps:` in `gitops/values.yaml`. Each field gives it somet
 | `path` | a route on `https://homelab.<tailnet><path>` |
 | `role` | a Keycloak realm role that callers need |
 | `extraRoles` | more Keycloak realm roles the app checks itself, for some of its routes |
-| `description`, `kind`, `calls` | its box on the portal's Map: what it does, its column (`app` by default, or `ui`, `agent`, `tool`), and the apps or Map nodes it calls |
+| `description`, `kind`, `calls` | its box on the portal's Map: what it does, its column (`app` by default, or `ui`, `agent`, `tool`, `platform`), and the apps or Map nodes it calls |
 | `database: true` | a PostgreSQL database and role, as the Secret `<app>-postgres` |
 | `kafka.read`, `kafka.write`, `kafka.groups` | a SCRAM user with those ACLs, as the Secret `<app>-kafka` |
 | `client.roles` | a Keycloak service account with those roles, as the Secret `<app>-oidc` |
@@ -337,12 +340,15 @@ A new app appears on the Map once its entry is in the registry; give it a `descr
 | `oidc/<client>` | the Keycloak client secret of each client that is not public | the cluster |
 | `consoles/cookie` | the key of the consoles' session cookies | the cluster |
 | `open-webui/secret-key` | Open WebUI's session signing key | the cluster |
+| `apps/agent-llm` | agent-llm's master key `LITELLM_MASTER_KEY` and its admin UI password `UI_PASSWORD` | the cluster |
+| `apps/llm-client`, `open-webui/llm-client` | `LLM_GATEWAY_API_KEY`: the agents' and Open WebUI's keys to agent-llm | the cluster |
 | `keycloak/admin`, `grafana/admin` | bootstrap administrators | the cluster |
 | `garage/cnpg`, `garage/openbao` | Garage keys of the backups | `make openbao` |
 | `alerting`, `apps/<name>`, `mcp/grafana` | what only you can give | you |
 
 - OpenBao runs on the control plane with Raft storage and a static seal key. `make bootstrap` creates the key as the Secret `openbao-seal`, so OpenBao unseals itself after a restart.
 - `make openbao` initialises OpenBao once. It writes the recovery keys and the root token to `~/.homelab/openbao-init.json` on the Mac; move them to a password manager.
+- A generated value can carry a prefix: `prefix: sk-` on an entry of `agent-llm-keys` makes keys LiteLLM accepts. The PushSecret's template adds it before the value reaches OpenBao.
 - External Secrets signs in with its service account token (`jwt` auth, role `external-secrets`). It may create, read and update `kv/*` and nothing else.
 - OpenBao writes its audit log to standard output, so it lands in Loki.
 
@@ -362,16 +368,40 @@ Keycloak's realm `homelab` is rendered from the apps registry:
 ```text
  Browser ── https://ai.<tailnet> ────► Open WebUI (namespace chat) ── sign-in ──► Keycloak, client open-webui
                                            │  your access token (audience homelab-api, your roles)
-                                           │  X-OpenWebUI-Chat-Id
+                                           │  X-OpenWebUI-Chat-Id, agent_model, agent_thinking
                                            ▼
                               chat-bridge.apps.svc /v1 ── api2a ──► agent-<name>.apps.svc ── checks agent:<name>
+                                                                        │ model, reasoning_effort
+                                                                        ▼
+ Open WebUI ── speech (whisper, voice) ─────────────────────────► agent-llm.apps.svc /v1
 ```
 
 - Open WebUI signs in as the Keycloak client `open-webui` and makes `homelab-admins` its admins and `homelab-users` its users; nobody else gets in. It has no password sign-in.
-- Its one connection is chat-bridge, with **OAuth** authentication: every request carries your own access token, so each agent sees you and checks your role itself. Every agent is listed for everyone; one you were not given answers with the reason.
+- Its one chat connection is chat-bridge, with **OAuth** authentication: every request carries your own access token, so each agent sees you and checks your role itself. Every agent is listed for everyone; one you were not given answers with the reason.
+- Each agent has two menus in the chat's controls: **Model**, the models agent-llm serves, and **Thinking**: Off, Low, Medium, High. The cron job `open-webui-models-sync` writes them every 30 minutes from agent-llm's model list and `menus` in `gitops/local/chat/values.yaml`; a model added to agent-llm appears there by itself.
+- Speech to text and text to speech go to agent-llm's `whisper` and `voice` with Open WebUI's own key, `open-webui/llm-client`.
 - The settings come from `gitops/values/open-webui.yaml` at every start (`ENABLE_PERSISTENT_CONFIG=false`): what an admin changes in its admin panel lasts until the next restart. Title, tag, follow-up and autocomplete generation are off, so the agents only answer what you write.
 - Its API answers only its own page (`CORS_ALLOW_ORIGIN` is the chat's address), so no other site open in your browser can read it.
 - Conversations live in its PostgreSQL database `open_webui` (with `pgvector`), the rest on a 2 GiB volume. It runs as a non-root user, so the files it prepares at start (`STATIC_DIR`) go on that volume too, not in its read-only code.
+
+### The LLM gateway
+
+```text
+ agents ──── key apps/llm-client ─────┐
+ Open WebUI ─ key open-webui/llm-client ┤
+                                      ▼
+                       agent-llm.apps.svc  (LiteLLM, its own database)
+                       one address, every model, fallbacks, thinking on demand
+                ┌──────────────┬──────────────┼──────────────┬──────────────┐
+                ▼              ▼              ▼              ▼              ▼
+            NVIDIA          Groq          Google        llama-swap      admin UI
+                                                       (llm.llm.svc)  https://llm-gateway.<tailnet>/ui/
+```
+
+- agent-llm is an app of the registry (its own repository, image and chart); its keys are the component `agent-llm-keys`. Its models, providers, fallbacks and client names live in its repository's `config/catalog.yml`.
+- Each client has its own key, generated in OpenBao and registered in agent-llm by its cron job `agent-llm-clients` every 5 minutes, so a client is turned off by its key alone and its spend is counted apart.
+- A caller picks the thinking with the standard `reasoning_effort` (`none`, `low`, `medium`, `high`); agent-llm turns it into what each provider understands, fallbacks included.
+- Its PostgreSQL database keeps keys, spend and request logs (30 days), never prompts; its schema is migrated by a job before each sync.
 
 New accounts must change their first password and set up TOTP. Sessions last eight hours.
 
@@ -392,6 +422,7 @@ Accounts live in the realm `homelab`: they sign in on the portal or at `https://
  └──────────────────────┬───────────────────┘   │   alloy           ► Alloy singleton       │
                         │                       │   alloy-receiver  ► Alloy receiver        │
                         │                       │   llm             ► llama-swap            │
+                        │                       │   llm-gateway     ► agent-llm             │
                         │                       └─────────────────────┬─────────────────────┘
                         └────────────► Keycloak realm homelab ◄───────┘
                                        PKCE, group homelab-admins
