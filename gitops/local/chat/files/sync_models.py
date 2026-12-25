@@ -1,5 +1,6 @@
 import json
 import os
+import re
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -9,6 +10,8 @@ from typing import Any
 CONFIG = Path("/config")
 PUBLIC_READ = [{"principal_type": "user", "principal_id": "*", "permission": "read"}]
 MISSING = frozenset({401, 404})
+CHAT = "chat"
+NOT_A_KEY = re.compile(r"[^a-zA-Z0-9_-]")
 
 
 class OpenWebUi:
@@ -41,24 +44,51 @@ class OpenWebUi:
             return json.load(response)
 
 
+class LlmGateway:
+    def __init__(self, url: str, api_key: str) -> None:
+        self._info = f"{url.rstrip('/')}/model/info"
+        self._headers = {"Authorization": f"Bearer {api_key}"}
+
+    def chat_models(self) -> list[str]:
+        request = urllib.request.Request(self._info, headers=self._headers)
+        with urllib.request.urlopen(request, timeout=30) as response:
+            deployments = json.load(response)["data"]
+        names: list[str] = []
+        for deployment in deployments:
+            name = deployment["model_name"]
+            mode = (deployment.get("model_info") or {}).get("mode")
+            if mode == CHAT and name not in names:
+                names.append(name)
+        return names
+
+
 class ModelMenu:
-    def __init__(self, menu: dict[str, Any]) -> None:
+    def __init__(self, menu: dict[str, Any], models: list[str]) -> None:
+        if not models:
+            raise ValueError("The LLM gateway serves no chat model")
         self._menu = menu
+        self._models = models
 
     def controls(self) -> dict[str, Any]:
         options = {
-            option["key"]: {
-                "label": option["model"],
-                "params": {self._menu["param"]: option["model"]},
+            option_key(model): {
+                "label": model,
+                "params": {self._menu["param"]: model},
             }
-            for option in self._menu["options"]
+            for model in self._models
         }
+        if len(options) != len(self._models):
+            raise ValueError(f"Two models share a menu key: {self._models}")
         control = {
             "label": self._menu["label"],
-            "default": self._menu["default"],
+            "default": option_key(self._models[0]),
             "options": options,
         }
         return {self._menu["control"]: control}
+
+
+def option_key(model: str) -> str:
+    return NOT_A_KEY.sub("-", model)
 
 
 def agent_form(
@@ -80,7 +110,11 @@ def main() -> None:
     open_webui = OpenWebUi(
         os.environ["OPEN_WEBUI_URL"], os.environ["OPEN_WEBUI_API_KEY"]
     )
-    controls = ModelMenu(json.loads((CONFIG / "menu.json").read_text())).controls()
+    gateway = LlmGateway(
+        os.environ["LLM_GATEWAY_URL"], os.environ["LLM_GATEWAY_API_KEY"]
+    )
+    menu = json.loads((CONFIG / "menu.json").read_text())
+    controls = ModelMenu(menu, gateway.chat_models()).controls()
     for agent in json.loads((CONFIG / "agents.json").read_text()):
         existing = open_webui.model(agent["id"])
         open_webui.save(

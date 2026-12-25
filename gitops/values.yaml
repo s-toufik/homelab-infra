@@ -232,8 +232,6 @@ apps:
     values:
       env:
         AGENT: supervisor
-        HOMELAB_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
-        NVIDIA_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
     secrets: llm-gateway
   agent-observation:
     chart: agent-runtime
@@ -248,8 +246,6 @@ apps:
     values:
       env:
         AGENT: observation
-        HOMELAB_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
-        NVIDIA_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
     secrets: llm-gateway
   agent-analysis:
     chart: agent-runtime
@@ -264,8 +260,6 @@ apps:
     values:
       env:
         AGENT: analysis
-        HOMELAB_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
-        NVIDIA_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
     secrets: llm-gateway
   agent-coding:
     chart: agent-runtime
@@ -280,8 +274,6 @@ apps:
     values:
       env:
         AGENT: coding
-        HOMELAB_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
-        NVIDIA_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
     secrets: llm-gateway
   agent-security:
     chart: agent-runtime
@@ -296,8 +288,6 @@ apps:
     values:
       env:
         AGENT: security
-        HOMELAB_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
-        NVIDIA_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
     secrets: llm-gateway
   agent-kitchen:
     chart: agent-runtime
@@ -312,8 +302,6 @@ apps:
     values:
       env:
         AGENT: kitchen
-        HOMELAB_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
-        NVIDIA_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
     secrets: llm-gateway
   agent-travel:
     chart: agent-runtime
@@ -328,8 +316,6 @@ apps:
     values:
       env:
         AGENT: travel
-        HOMELAB_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
-        NVIDIA_LLM_BASE_URL: http://llm-gateway.llm.svc/v1
     secrets: llm-gateway
 serviceMap:
   nodes:

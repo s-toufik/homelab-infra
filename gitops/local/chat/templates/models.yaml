@@ -43,6 +43,8 @@ spec:
               env:
                 - name: OPEN_WEBUI_URL
                   value: http://{{ .Values.service }}.{{ .Release.Namespace }}.svc:{{ .Values.servicePort }}
+                - name: LLM_GATEWAY_URL
+                  value: {{ .Values.modelSync.gateway }}
                 - name: PYTHONDONTWRITEBYTECODE
                   value: "1"
               envFrom:
