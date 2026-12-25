@@ -16,32 +16,76 @@ NOT_A_KEY = re.compile(r"[^a-zA-Z0-9_-]")
 
 class OpenWebUi:
     def __init__(self, url: str, api_key: str) -> None:
-        self._models = f"{url.rstrip('/')}/api/v1/models"
+        self._api = f"{url.rstrip('/')}/api/v1"
         self._headers = {
             "Authorization": f"Bearer {api_key}",
             "Content-Type": "application/json",
         }
 
-    def model(self, model_id: str) -> dict[str, Any] | None:
+    def find(self, path: str) -> dict[str, Any] | None:
         try:
-            return self._call("GET", f"/model?id={urllib.parse.quote(model_id)}")
+            return self.call("GET", path)
         except urllib.error.HTTPError as error:
             if error.code in MISSING:
                 return None
             raise
 
-    def save(self, form: dict[str, Any], exists: bool) -> None:
-        self._call("POST", "/model/update" if exists else "/create", form)
-
-    def _call(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
+    def call(self, method: str, path: str, body: dict[str, Any] | None = None) -> Any:
         request = urllib.request.Request(
-            self._models + path,
+            self._api + path,
             method=method,
             data=None if body is None else json.dumps(body).encode(),
             headers=self._headers,
         )
         with urllib.request.urlopen(request, timeout=30) as response:
             return json.load(response)
+
+
+class AgentModels:
+    def __init__(self, open_webui: OpenWebUi) -> None:
+        self._open_webui = open_webui
+
+    def model(self, model_id: str) -> dict[str, Any] | None:
+        return self._open_webui.find(f"/models/model?id={urllib.parse.quote(model_id)}")
+
+    def save(self, form: dict[str, Any], exists: bool) -> None:
+        self._open_webui.call(
+            "POST", "/models/model/update" if exists else "/models/create", form
+        )
+
+
+class ChatFilter:
+    def __init__(self, spec: dict[str, str], content: str) -> None:
+        if not spec["id"].isidentifier():
+            raise ValueError(f"A filter id is a Python identifier: {spec['id']!r}")
+        self.id = spec["id"]
+        self._spec = spec
+        self._content = content
+
+    def form(self) -> dict[str, Any]:
+        return {
+            "id": self.id,
+            "name": self._spec["name"],
+            "content": self._content,
+            "meta": {"description": self._spec["description"]},
+        }
+
+
+class ChatFilters:
+    def __init__(self, open_webui: OpenWebUi) -> None:
+        self._open_webui = open_webui
+
+    def install(self, chat_filter: ChatFilter) -> str:
+        path = f"/functions/id/{chat_filter.id}"
+        existing = self._open_webui.find(path)
+        saved = self._open_webui.call(
+            "POST",
+            f"{path}/update" if existing else "/functions/create",
+            chat_filter.form(),
+        )
+        if not saved.get("is_active"):
+            self._open_webui.call("POST", f"{path}/toggle")
+        return "updated" if existing else "created"
 
 
 class LlmGateway:
@@ -117,14 +161,19 @@ def option_key(model: str) -> str:
 
 
 def agent_form(
-    agent: dict[str, str], existing: dict[str, Any] | None, controls: dict[str, Any]
+    agent: dict[str, str],
+    existing: dict[str, Any] | None,
+    controls: dict[str, Any],
+    filter_ids: list[str],
 ) -> dict[str, Any]:
     base = existing or {}
+    meta = base.get("meta") or {}
+    attached = list(dict.fromkeys([*(meta.get("filterIds") or []), *filter_ids]))
     return {
         "id": agent["id"],
         "base_model_id": None,
         "name": agent["name"],
-        "meta": {**(base.get("meta") or {}), "description": agent["description"]},
+        "meta": {**meta, "description": agent["description"], "filterIds": attached},
         "params": {**(base.get("params") or {}), "model_controls": controls},
         "access_grants": PUBLIC_READ,
         "is_active": base.get("is_active", True),
@@ -143,10 +192,20 @@ def main() -> None:
         **ModelMenu("model", menus["model"], gateway.chat_models()).controls(),
         **ThinkingMenu("thinking", menus["thinking"]).controls(),
     }
+    filters = [
+        ChatFilter(spec, (CONFIG / spec["source"]).read_text())
+        for spec in json.loads((CONFIG / "filters.json").read_text())
+    ]
+    chat_filters = ChatFilters(open_webui)
+    for chat_filter in filters:
+        print(f"{chat_filter.id}: {chat_filters.install(chat_filter)}")
+    models = AgentModels(open_webui)
+    filter_ids = [chat_filter.id for chat_filter in filters]
     for agent in json.loads((CONFIG / "agents.json").read_text()):
-        existing = open_webui.model(agent["id"])
-        open_webui.save(
-            agent_form(agent, existing, controls), exists=existing is not None
+        existing = models.model(agent["id"])
+        models.save(
+            agent_form(agent, existing, controls, filter_ids),
+            exists=existing is not None,
         )
         print(f"{agent['id']}: {'updated' if existing else 'created'}")
 
