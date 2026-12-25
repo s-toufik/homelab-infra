@@ -65,7 +65,7 @@ extraEnvVars:
   - name: ENABLE_API_KEYS_ENDPOINT_RESTRICTIONS
     value: "true"
   - name: API_KEYS_ALLOWED_ENDPOINTS
-    value: /api/v1/models
+    value: /api/v1/models,/api/v1/functions
   - name: AUDIO_STT_ENGINE
     value: openai
   - name: AUDIO_STT_OPENAI_API_BASE_URL

@@ -2,7 +2,7 @@ apiVersion: v2
 name: chat
 description: Open WebUI's secrets, its tailnet address, its gateway key for speech, the agents' Model and Thinking menus from the LLM gateway, and the Auto-approve and Answered by filters
 type: application
-version: 1.4.0
+version: 1.4.1
 dependencies:
   - name: lib
     version: 1.0.0
