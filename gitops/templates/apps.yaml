@@ -1,3 +1,8 @@
+{{- range $name, $_ := .Values.apps }}
+{{- if hasKey $.Values.components $name }}
+{{- fail (printf "%s is both a component and an app, and Argo CD names each Application after it" $name) }}
+{{- end }}
+{{- end }}
 {{- range $name, $app := .Values.apps }}
 {{- $chart := $app.chart | default $name }}
 {{- $version := include "homelab.release" (dict "root" $ "chart" $chart) }}
