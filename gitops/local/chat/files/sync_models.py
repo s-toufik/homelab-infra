@@ -196,9 +196,6 @@ def main() -> None:
         ChatFilter(spec, (CONFIG / spec["source"]).read_text())
         for spec in json.loads((CONFIG / "filters.json").read_text())
     ]
-    chat_filters = ChatFilters(open_webui)
-    for chat_filter in filters:
-        print(f"{chat_filter.id}: {chat_filters.install(chat_filter)}")
     models = AgentModels(open_webui)
     filter_ids = [chat_filter.id for chat_filter in filters]
     for agent in json.loads((CONFIG / "agents.json").read_text()):
@@ -208,6 +205,9 @@ def main() -> None:
             exists=existing is not None,
         )
         print(f"{agent['id']}: {'updated' if existing else 'created'}")
+    chat_filters = ChatFilters(open_webui)
+    for chat_filter in filters:
+        print(f"{chat_filter.id}: {chat_filters.install(chat_filter)}")
 
 
 if __name__ == "__main__":
