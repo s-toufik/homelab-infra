@@ -236,7 +236,7 @@ apps:
     chart: agent-runtime
     kind: agent
     description: Answers, and hands what needs the homelab's data or tools to the other agents
-    calls: [llm-gateway]
+    calls: [llm-gateway, agent-llm]
     path: /api/agents/supervisor
     role: agent:supervisor
     database: true
@@ -245,12 +245,12 @@ apps:
     values:
       env:
         AGENT: supervisor
-    secrets: llm-gateway
+    secrets: llm-client
   agent-observation:
     chart: agent-runtime
     kind: agent
     description: Reads metrics, logs, traces and dashboards
-    calls: [llm-gateway]
+    calls: [llm-gateway, agent-llm]
     path: /api/agents/observation
     role: agent:observation
     database: true
@@ -259,12 +259,12 @@ apps:
     values:
       env:
         AGENT: observation
-    secrets: llm-gateway
+    secrets: llm-client
   agent-analysis:
     chart: agent-runtime
     kind: agent
     description: Queries PostgreSQL and MongoDB and computes figures
-    calls: [llm-gateway]
+    calls: [llm-gateway, agent-llm]
     path: /api/agents/analysis
     role: agent:analysis
     database: true
@@ -273,12 +273,12 @@ apps:
     values:
       env:
         AGENT: analysis
-    secrets: llm-gateway
+    secrets: llm-client
   agent-coding:
     chart: agent-runtime
     kind: agent
     description: Reads and writes files and runs Python
-    calls: [llm-gateway]
+    calls: [llm-gateway, agent-llm]
     path: /api/agents/coding
     role: agent:coding
     database: true
@@ -287,12 +287,12 @@ apps:
     values:
       env:
         AGENT: coding
-    secrets: llm-gateway
+    secrets: llm-client
   agent-security:
     chart: agent-runtime
     kind: agent
     description: Checks accounts, access and suspicious activity
-    calls: [llm-gateway]
+    calls: [llm-gateway, agent-llm]
     path: /api/agents/security
     role: agent:security
     database: true
@@ -301,12 +301,12 @@ apps:
     values:
       env:
         AGENT: security
-    secrets: llm-gateway
+    secrets: llm-client
   agent-kitchen:
     chart: agent-runtime
     kind: agent
     description: Plans meals, adapts recipes and computes quantities
-    calls: [llm-gateway]
+    calls: [llm-gateway, agent-llm]
     path: /api/agents/kitchen
     role: agent:kitchen
     database: true
@@ -315,12 +315,12 @@ apps:
     values:
       env:
         AGENT: kitchen
-    secrets: llm-gateway
+    secrets: llm-client
   agent-travel:
     chart: agent-runtime
     kind: agent
     description: Plans trips, routes and budgets
-    calls: [llm-gateway]
+    calls: [llm-gateway, agent-llm]
     path: /api/agents/travel
     role: agent:travel
     database: true
@@ -329,7 +329,7 @@ apps:
     values:
       env:
         AGENT: travel
-    secrets: llm-gateway
+    secrets: llm-client
 serviceMap:
   nodes:
     open-webui:
@@ -367,4 +367,4 @@ serviceMap:
     - {from: agent-toolbox, to: mcp, label: tools}
     - {from: llm-gateway, to: llm, label: last resort}
     - {from: agent-llm, to: llm, label: local models}
-    - {from: open-webui, to: llm-gateway, label: speech}
+    - {from: open-webui, to: agent-llm, label: speech, model menu}
