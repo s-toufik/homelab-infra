@@ -222,7 +222,7 @@ Every job as numbered steps. Each `make` command is followed by the raw commands
     ```
 
     ```bash
-    make secret-set SECRET=apps/agent-runtime KEYS="NVIDIA_LLM_API_KEY"
+    make secret-set SECRET=llm-gateway KEYS="NVIDIA_API_KEY GROQ_API_KEY GEMINI_API_KEY"
     ```
 
     ```bash
@@ -295,7 +295,7 @@ Every job as numbered steps. Each `make` command is followed by the raw commands
 4. Check that every UI answers:
 
    ```bash
-   for name in chat headlamp kafka-ui prometheus alertmanager alloy alloy-receiver llm; do curl -s -o /dev/null -w "$name %{http_code}\n" https://$name.<tailnet>/; done
+   for name in chat headlamp kafka-ui prometheus alertmanager alloy alloy-receiver llm llm-gateway; do curl -s -o /dev/null -w "$name %{http_code}\n" https://$name.<tailnet>/; done
    ```
 
    Each prints `302` (to Keycloak) or `200`.
@@ -355,6 +355,73 @@ Every job as numbered steps. Each `make` command is followed by the raw commands
    Each agent is one model: `supervisor`, `observation`, …
 
 4. Pick an agent in the model list and ask it something. Its progress shows as **Thinking**, then the answer streams.
+
+5. Open the chat's controls and pick a **Model** and a **Thinking** level for the agent; the next message uses them.
+
+## Use the LLM gateway
+
+1. Check that agent-llm runs and that both client keys are registered:
+
+   ```bash
+   kubectl --context homelab -n apps get pods -l app.kubernetes.io/name=agent-llm
+   ```
+
+   ```bash
+   kubectl --context homelab -n apps logs job/$(kubectl --context homelab -n apps get jobs -o name | grep agent-llm-clients | tail -1 | cut -d/ -f2)
+   ```
+
+   The last line reads `Client keys: agents kept, open-webui kept`.
+
+2. List the models with Open WebUI's key:
+
+   ```bash
+   kubectl --context homelab -n apps port-forward svc/agent-llm 14000:80
+   ```
+
+   ```bash
+   KEY=$(kubectl --context homelab -n apps get secret agent-llm-keys -o jsonpath='{.data.LLM_KEY_OPEN_WEBUI}' | base64 -d)
+   curl -s -H "Authorization: Bearer $KEY" http://127.0.0.1:14000/v1/models
+   ```
+
+3. Ask a model with thinking on, and see which provider answered:
+
+   ```bash
+   curl -s -D - -H "Authorization: Bearer $KEY" -H 'Content-Type: application/json' -d '{"model": "groq/gpt-oss-20b", "reasoning_effort": "high", "messages": [{"role": "user", "content": "17*23?"}]}' http://127.0.0.1:14000/v1/chat/completions | grep -i -e x-litellm-model-api-base -e reasoning_tokens
+   ```
+
+4. Read the admin UI's password, then open `https://llm-gateway.<tailnet>/ui/` and sign in as `admin`:
+
+   ```bash
+   make login
+   ```
+
+   ```bash
+   BAO_ADDR=https://bao.<tailnet> bao kv get -mount=kv -field=UI_PASSWORD apps/agent-llm
+   ```
+
+5. Change a provider key:
+
+   ```bash
+   make secret-set SECRET=llm-gateway KEYS="GROQ_API_KEY"
+   ```
+
+   ```bash
+   kubectl --context homelab -n apps annotate externalsecret agent-llm-keys force-sync=$(date +%s) --overwrite
+   ```
+
+   Reloader restarts agent-llm.
+
+6. Give a client a new key, starting with `sk-`; for Open WebUI, use `open-webui/llm-client`:
+
+   ```bash
+   make login
+   ```
+
+   ```bash
+   BAO_ADDR=https://bao.<tailnet> bao kv patch -mount=kv apps/llm-client LLM_GATEWAY_API_KEY="sk-$(openssl rand -base64 48 | tr -dc 'A-Za-z0-9' | head -c 40)"
+   ```
+
+   The next run of `agent-llm-clients` replaces the old key, and Reloader restarts the agents.
 
 ## Deploy a snapshot
 
