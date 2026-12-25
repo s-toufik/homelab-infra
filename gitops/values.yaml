@@ -113,7 +113,7 @@ components:
     namespace: apps
     wave: 15
     chart: local
-  agent-llm:
+  agent-llm-keys:
     namespace: apps
     wave: 15
     chart: local
