@@ -16,6 +16,11 @@ spec:
       apiVersion: generators.external-secrets.io/v1alpha1
       kind: ClusterGenerator
       name: {{ .generator | default "password" }}
+  {{- with .prefix }}
+  template:
+    data:
+      password: {{ printf "%s{{ .password }}" . | quote }}
+  {{- end }}
   data:
     - match:
         secretKey: password

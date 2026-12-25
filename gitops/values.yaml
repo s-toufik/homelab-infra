@@ -113,6 +113,10 @@ components:
     namespace: apps
     wave: 15
     chart: local
+  agent-llm:
+    namespace: apps
+    wave: 15
+    chart: local
   kafka-ui:
     namespace: kafka
     wave: 15
@@ -151,6 +155,10 @@ consoles:
     namespace: llm
     service: llm
     port: 8080
+  llm-gateway:
+    namespace: apps
+    service: agent-llm
+    port: 80
 apps:
   homelab-ui:
     kind: ui
@@ -172,6 +180,7 @@ apps:
           {"label": "Alloy metrics", "group": "Observability", "url": "https://alloy.{{ .site.tailnet }}", "description": "The pipeline of cluster metrics and events", "adminOnly": true, "issues": "{{ include "homelab.github" . }}/homelab-infra/issues"},
           {"label": "Alloy receiver", "group": "Observability", "url": "https://alloy-receiver.{{ .site.tailnet }}", "description": "The pipeline of the applications' traces, metrics and logs", "adminOnly": true, "issues": "{{ include "homelab.github" . }}/homelab-infra/issues"},
           {"label": "Kafka UI", "group": "Data", "url": "https://kafka-ui.{{ .site.tailnet }}", "description": "Topics, messages and consumer groups, read only", "adminOnly": true, "issues": "{{ include "homelab.github" . }}/homelab-infra/issues"},
+          {"label": "LLM gateway", "group": "AI", "url": "https://llm-gateway.{{ .site.tailnet }}/ui/", "description": "Models, client keys, spend and request logs", "adminOnly": true, "issues": "{{ include "homelab.github" . }}/agent-llm/issues"},
           {"label": "llama-swap", "group": "AI", "url": "https://llm.{{ .site.tailnet }}", "description": "Local models, which one is loaded and its logs", "adminOnly": true, "issues": "{{ include "homelab.github" . }}/homelab-infra/issues"},
           {"label": "OpenBao", "group": "Secrets", "url": "https://bao.{{ .site.tailnet }}", "description": "Secrets and policies, signed in with Keycloak", "adminOnly": true, "issues": "{{ include "homelab.github" . }}/homelab-infra/issues"},
           {"label": "Your account", "group": "Identity", "url": "https://keycloak.{{ .site.tailnet }}/realms/homelab/account", "description": "Your password, two-factor codes and sessions", "issues": "{{ include "homelab.github" . }}/homelab-infra/issues"},
@@ -213,6 +222,10 @@ apps:
     description: Recipes, ingredients and nutrition
     path: /api/kitchen
     role: app:kitchen
+    database: true
+  agent-llm:
+    kind: platform
+    description: The LLM gateway, one OpenAI-compatible address for every model, with fallbacks and thinking on demand
     database: true
   agent-toolbox:
     kind: tool
@@ -353,4 +366,5 @@ serviceMap:
     - {from: homelab-ui, to: keycloak, label: sign-in}
     - {from: agent-toolbox, to: mcp, label: tools}
     - {from: llm-gateway, to: llm, label: last resort}
+    - {from: agent-llm, to: llm, label: local models}
     - {from: open-webui, to: llm-gateway, label: speech}
