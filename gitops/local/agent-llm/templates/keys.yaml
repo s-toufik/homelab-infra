@@ -1,0 +1,12 @@
+{{- $data := dict }}
+{{- range .Values.generated }}
+{{- $property := .property | default .env }}
+---
+{{ include "lib.generated" (dict "name" .name "namespace" $.Release.Namespace "key" .key "property" $property "prefix" .prefix) }}
+{{- $_ := set $data .env (dict "key" .key "property" $property) }}
+{{- end }}
+{{- range .Values.providers.env }}
+{{- $_ := set $data . (dict "key" $.Values.providers.key "property" .) }}
+{{- end }}
+---
+{{ include "lib.external" (dict "name" .Values.secret "namespace" .Release.Namespace "data" $data) }}

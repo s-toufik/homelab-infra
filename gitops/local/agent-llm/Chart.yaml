@@ -1,0 +1,9 @@
+apiVersion: v2
+name: agent-llm
+description: The keys of the LLM gateway, agent-llm, and of the clients it serves
+type: application
+version: 1.0.0
+dependencies:
+  - name: lib
+    version: 1.0.0
+    repository: file://../lib

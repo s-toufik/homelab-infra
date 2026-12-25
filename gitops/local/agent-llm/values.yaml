@@ -1,0 +1,9 @@
+secret: agent-llm-keys
+generated:
+  - {name: agent-llm-master-key, env: LITELLM_MASTER_KEY, key: apps/agent-llm, prefix: sk-}
+  - {name: agent-llm-ui-password, env: UI_PASSWORD, key: apps/agent-llm}
+  - {name: llm-client-agents, env: LLM_KEY_AGENTS, key: apps/llm-client, property: LLM_GATEWAY_API_KEY, prefix: sk-}
+  - {name: llm-client-open-webui, env: LLM_KEY_OPEN_WEBUI, key: open-webui/llm-client, property: LLM_GATEWAY_API_KEY, prefix: sk-}
+providers:
+  key: llm-gateway
+  env: [NVIDIA_API_KEY, GROQ_API_KEY, GEMINI_API_KEY]
