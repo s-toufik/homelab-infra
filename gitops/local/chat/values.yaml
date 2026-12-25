@@ -18,3 +18,12 @@ menus:
       - {value: low, label: Low}
       - {value: medium, label: Medium}
       - {value: high, label: High}
+filters:
+  - id: agent_auto_approve
+    name: Auto-approve
+    description: The agent runs its plan without waiting for your yes
+    source: auto_approve.py
+  - id: agent_answered_by
+    name: Answered by
+    description: Shows the models that answered, above each answer
+    source: answered_by.py
