@@ -14,6 +14,12 @@ global:
       kafka:
         read:
           - notifications
+  databases:
+    - name: example-ui
+      namespace: apps
+    - name: example-reader
+      namespace: apps
+      connectTo: example_api
   consoles:
     example-ui:
       namespace: monitoring

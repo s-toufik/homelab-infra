@@ -247,12 +247,14 @@ make deploy APP=<chart> VERSION=<version> ──► promote workflow ──► �
 
 | File | Holds |
 |---|---|
-| `values.yaml` `components:` | name (never an app's name: Argo CD names each Application after it, and the chart refuses a name used twice) → `namespace`, `wave`, `chart: local` for a chart of `gitops/local/`, `keepOnDelete` for data the cluster must not lose when its Application goes |
+| `values.yaml` `components:` | name (never an app's name: Argo CD names each Application after it, and the chart refuses a name used twice) → `namespace`, `wave`, `chart: local` for a chart of `gitops/local/`, `keepOnDelete` for data the cluster must not lose when its Application goes, `map` for its boxes on the portal's Map |
+| `values.yaml` `databases:` | the PostgreSQL databases of what is not an app (Keycloak, Open WebUI) and the readers of another app's database (`connectTo`); each app with `database: true` gets one too |
+| `values.yaml` `map:` | the Map's settings: the group nodes of the databases and topics, the nodes every app links to for sign-in, secrets and telemetry, and the services outside the cluster |
 | `values.yaml` `apps:` | the apps registry, below |
 | `values.yaml` `podSecurity:` | the Pod Security level of a namespace; `restricted` unless listed |
 | `versions.yaml` | `charts:` repository and version of each third-party chart, `images:` of the local charts |
 | `values/<component>.yaml` | values of a third-party chart, rendered with `tpl`, so `{{ .site.tailnet }}` and `{{ .site.registry }}` work |
-| `local/<chart>/` | the homelab's own charts; each receives `global.site`, `global.apps`, `global.images` and `global.namespaces` |
+| `local/<chart>/` | the homelab's own charts; each receives `global.site`, `global.apps`, `global.consoles`, `global.databases`, `global.images` and `global.namespaces` |
 | `releases/<chart>.yaml` | the deployed version of an app chart |
 | `templates/_helpers.tpl` | the shared source, values and sync policy of every Application |
 
@@ -294,7 +296,8 @@ An app is a key under `apps:` in `gitops/values.yaml`. Each field gives it somet
 | `path` | a route on `https://homelab.<tailnet><path>` |
 | `role` | a Keycloak realm role that callers need |
 | `extraRoles` | more Keycloak realm roles the app checks itself, for some of its routes |
-| `description`, `kind`, `calls` | its box on the portal's Map: what it does, its column (`app` by default, or `ui`, `agent`, `tool`, `platform`), and the apps or Map nodes it calls |
+| `description`, `kind`, `calls` | its box on the portal's Map: what it does, its lane (`app` by default, or `ui`, `agent`, `tool`, `platform`), and the apps it calls over HTTP |
+| `map` | more for the Map: under the app's own name, `links` (arrows from its box) and `api` (the label of arrows into it when it has no `path`); under another name, a box its chart brings, like agent-llm's job `agent-llm-clients` |
 | `database: true` | a PostgreSQL database and role, as the Secret `<app>-postgres` |
 | `kafka.read`, `kafka.write`, `kafka.groups` | a SCRAM user with those ACLs, as the Secret `<app>-kafka` |
 | `client.roles` | a Keycloak service account with those roles, as the Secret `<app>-oidc` |
@@ -310,15 +313,31 @@ The portal reads two lists from homelab-ui's environment, in `apps.homelab-ui.va
 - `PORTAL_MAP`, the Map page, rendered by `homelab.map` from the registry:
 
 ```text
- apps.<name>.description, kind ───────────────► a box per app
- apps.<name>.calls ───────────────────────────► an arrow to each, labelled with its path
- apps.<name>.client.roles ────────────────────► an arrow to the app owning each role
- apps.<name>.database ────────────────────────► an arrow to PostgreSQL
- apps.<name>.kafka.read, write ───────────────► an arrow to Kafka, labelled with the topic
- serviceMap.nodes, serviceMap.edges ──────────► what is not an app: Open WebUI, Keycloak, PostgreSQL, Kafka, llama-swap
+ apps.<name> ─────────────────────────► a box per app, in the lane of its kind, namespace apps
+   calls ─────────────────────────────►   call arrows, labelled with the target's path or api
+   client.roles ──────────────────────►   call arrows to the app owning each role, a sign-in arrow to map.identity
+   database ──────────────────────────►   a box in the map.databases group, a data arrow to it
+   kafka.read, write ─────────────────►   a box per topic in the map.topics group, data arrows to them
+   secrets ───────────────────────────►   a secret arrow to map.secrets
+   (every app) ───────────────────────►   a telemetry arrow to map.telemetry
+ components.<name>.map.<node> ────────► a box per node: label, kind, description, group, links
+ apps.<name>.map.<node> ──────────────► the same, for an app's extra boxes and arrows
+ databases[] ─────────────────────────► a box per database of its own, a data arrow from the node of its name
+ consoles.<name> ─────────────────────► a call arrow from map.consoles to the console's node
+ map.outside.<id> ────────────────────► a box per service outside the cluster
 ```
 
-A new app appears on the Map once its entry is in the registry; give it a `description`, and `calls` for what it calls over HTTP without a client role.
+| Arrow kind | For |
+|---|---|
+| `call` (the default of a link) | an HTTP or A2A call |
+| `data` | a database, a topic, a backup |
+| `sign-in` | a sign-in or a service token from Keycloak |
+| `telemetry` | logs, metrics, traces, alerts |
+| `secret` | a secret read or written |
+| `delivery` | a deploy, a message to Slack or email |
+| `runs` | what an operator runs or puts on the tailnet |
+
+The portal shows calls and data at first, and the others on demand. The helper fails the render, so `make check` too, when an arrow names no node, a kind is unknown or a name is used twice. A new app appears on the Map once its entry is in the registry; a new component, once it has a `map` entry.
 
 ### Secrets
 
@@ -368,7 +387,7 @@ Keycloak's realm `homelab` is rendered from the apps registry:
 ```text
  Browser ── https://ai.<tailnet> ────► Open WebUI (namespace chat) ── sign-in ──► Keycloak, client open-webui
                                            │  your access token (audience homelab-api, your roles)
-                                           │  X-OpenWebUI-Chat-Id, agent_model, agent_thinking
+                                           │  X-OpenWebUI-Chat-Id, agent_model, agent_thinking, agent_auto_approve
                                            ▼
                               chat-bridge.apps.svc /v1 ── api2a ──► agent-<name>.apps.svc ── checks agent:<name>
                                                                         │ model, reasoning_effort
@@ -379,6 +398,8 @@ Keycloak's realm `homelab` is rendered from the apps registry:
 - Open WebUI signs in as the Keycloak client `open-webui` and makes `homelab-admins` its admins and `homelab-users` its users; nobody else gets in. It has no password sign-in.
 - Its one chat connection is chat-bridge, with **OAuth** authentication: every request carries your own access token, so each agent sees you and checks your role itself. Every agent is listed for everyone; one you were not given answers with the reason.
 - Each agent has two menus in the chat's controls: **Model**, the models agent-llm serves, and **Thinking**: Off, Low, Medium, High. The cron job `open-webui-models-sync` writes them every 30 minutes from agent-llm's model list and `menus` in `gitops/local/chat/values.yaml`; a model added to agent-llm appears there by itself.
+- The same job installs the chat filters of `filters` in `gitops/local/chat/values.yaml` (their code in `files/filters/`) and attaches them to every agent. **Auto-approve** is a toggle under the message box: switched on, it sends `agent_auto_approve: true` and a plan runs without waiting for your yes. **Answered by** shows the models that answered (chat-bridge's `agent_answered_by`) as the message's status, so a fallback is visible.
+- The job signs in with an API key that reaches only `/api/v1/models` and `/api/v1/functions` (`API_KEYS_ALLOWED_ENDPOINTS`). It saves the menus before the filters, so a filter that fails never stops the menus.
 - Speech to text and text to speech go to agent-llm's `whisper` and `voice` with Open WebUI's own key, `open-webui/llm-client`.
 - The settings come from `gitops/values/open-webui.yaml` at every start (`ENABLE_PERSISTENT_CONFIG=false`): what an admin changes in its admin panel lasts until the next restart. Title, tag, follow-up and autocomplete generation are off, so the agents only answer what you write.
 - Its API answers only its own page (`CORS_ALLOW_ORIGIN` is the chat's address), so no other site open in your browser can read it.
@@ -401,6 +422,7 @@ Keycloak's realm `homelab` is rendered from the apps registry:
 - agent-llm is an app of the registry (its own repository, image and chart); its keys are the component `agent-llm-keys`. Its models, providers, fallbacks and client names live in its repository's `config/catalog.yml`.
 - Each client has its own key, generated in OpenBao and registered in agent-llm by its cron job `agent-llm-clients` every 5 minutes, so a client is turned off by its key alone and its spend is counted apart.
 - A caller picks the thinking with the standard `reasoning_effort` (`none`, `low`, `medium`, `high`); agent-llm turns it into what each provider understands, fallbacks included.
+- Each answer names the model that answered in the header `x-agent-llm-model`, a fallback included; the agents report it as `answered_by`, and the chat as **Answered by**.
 - Its PostgreSQL database keeps keys, spend and request logs (30 days), never prompts; its schema is migrated by a job before each sync.
 
 New accounts must change their first password and set up TOTP. Sessions last eight hours.
@@ -541,7 +563,7 @@ Makefile
 **Add an app**
 
 1. Publish its image and chart to `ghcr.io/<owner>` from the app's repository.
-2. Add it under `apps:` in `gitops/values.yaml` with the fields it needs, and a `description` for the Map.
+2. Add it under `apps:` in `gitops/values.yaml` with the fields it needs, a `description` for the Map, and `map.<name>.links` for what it reaches that its fields do not say (an outside service, a non-app node).
 3. Its first release adds `gitops/releases/<chart>.yaml` through the promote pull request; until then Argo CD skips it.
 4. If it has `secrets:`, store them with `make secret-set SECRET=apps/<name> KEYS="…"`.
 5. Open a pull request to develop, then release.
@@ -552,6 +574,12 @@ Makefile
 2. Add it under `components:` with its namespace and wave.
 3. A new namespace goes in the `namespaces` chart, and it needs a `podSecurity` entry if `restricted` is too strict.
 4. Pods that must run on the control plane need `nodeSelector` `node-role.kubernetes.io/control-plane: "true"` and a toleration of its taint.
+5. Give it a `map:` entry: a node per thing it runs, with its `label`, `kind`, `description` and `links`, so it appears on the Map. A database of its own goes under `databases:`.
+
+**Add an outside service to the Map**
+
+1. Add it under `map.outside` in `gitops/values.yaml`, with a `label` and a `description`.
+2. Add a link to it from the node that reaches it, with its `kind`.
 
 **Add a homelab UI to the Platform page**
 

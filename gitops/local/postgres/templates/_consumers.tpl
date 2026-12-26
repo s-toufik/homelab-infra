@@ -1,6 +1,6 @@
 {{- define "postgres.consumers" -}}
 {{- $consumers := list -}}
-{{- range .Values.databases -}}
+{{- range .Values.global.databases -}}
 {{- $consumers = append $consumers . -}}
 {{- end -}}
 {{- range $name, $app := .Values.global.apps -}}
