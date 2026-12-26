@@ -21,16 +21,3 @@ restore:
   serverName: postgres
   backupID: ""
   targetTime: ""
-databases:
-  - name: keycloak
-    namespace: identity
-  - name: open-webui
-    namespace: chat
-    extensions:
-      - vector
-  - name: mcp
-    namespace: llm
-    connectTo: kitchen_atelier
-    inRoles:
-      - pg_read_all_data
-      - pg_monitor

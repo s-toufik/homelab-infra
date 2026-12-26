@@ -21,6 +21,13 @@ components:
     namespace: argocd
     wave: -40
     keepOnDelete: true
+    map:
+      argo-cd:
+        label: Argo CD
+        kind: platform
+        description: Deploys the cluster from Git, at each new release tag
+        links:
+          - {to: github, label: pulls each release, kind: delivery}
   prometheus-operator-crds:
     namespace: kube-system
     wave: -45
@@ -29,6 +36,21 @@ components:
     namespace: tailscale
     wave: -30
     keepOnDelete: true
+    map:
+      tailscale:
+        label: Tailscale
+        kind: platform
+        description: Puts each UI on the tailnet, with its own name and HTTPS
+        links:
+          - {to: homelab-ui, label: on the tailnet, kind: runs}
+          - {to: open-webui, label: on the tailnet, kind: runs}
+          - {to: keycloak, label: on the tailnet, kind: runs}
+          - {to: openbao, label: on the tailnet, kind: runs}
+          - {to: argo-cd, label: on the tailnet, kind: runs}
+          - {to: grafana, label: on the tailnet, kind: runs}
+          - {to: headlamp, label: on the tailnet, kind: runs}
+          - {to: kafka-ui, label: on the tailnet, kind: runs}
+          - {to: consoles, label: on the tailnet, kind: runs}
   tailscale-config:
     namespace: tailscale
     wave: -25
@@ -37,16 +59,42 @@ components:
   external-secrets:
     namespace: external-secrets
     wave: -20
+    map:
+      external-secrets:
+        label: External Secrets
+        kind: platform
+        description: Copies secrets from OpenBao into Kubernetes Secrets
+        links:
+          - {to: openbao, label: reads secrets, kind: secret}
   reloader:
     namespace: reloader
     wave: -20
+    map:
+      reloader:
+        label: Reloader
+        kind: platform
+        description: Restarts a workload when its Secret or ConfigMap changes
   cert-manager:
     namespace: cert-manager
     wave: -20
+    map:
+      cert-manager:
+        label: cert-manager
+        kind: platform
+        description: Issues the certificates between PostgreSQL and its backups
+        links:
+          - {to: cloudnative-pg, label: backup certificates, kind: runs}
   openbao:
     namespace: openbao
     wave: -15
     keepOnDelete: true
+    map:
+      openbao:
+        label: OpenBao
+        kind: platform
+        description: Every secret and its policy, signed in with Keycloak
+        links:
+          - {to: keycloak, label: sign-in, kind: sign-in}
   secret-store:
     namespace: external-secrets
     wave: -10
@@ -54,15 +102,65 @@ components:
   kube-prometheus-stack:
     namespace: monitoring
     wave: 0
+    map:
+      prometheus:
+        label: Prometheus
+        kind: observability
+        description: Metrics and alert rules
+        links:
+          - {to: node-exporter, label: scrapes, kind: telemetry}
+          - {to: kube-state-metrics, label: scrapes, kind: telemetry}
+          - {to: blackbox, label: probes, kind: telemetry}
+          - {to: alertmanager, label: alerts, kind: telemetry}
+      alertmanager:
+        label: Alertmanager
+        kind: observability
+        description: Groups the firing alerts and sends them
+        links:
+          - {to: slack, label: alerts, kind: delivery}
+          - {to: email, label: critical alerts, kind: delivery}
+          - {to: healthchecks, label: heartbeat, kind: delivery}
+      grafana:
+        label: Grafana
+        kind: observability
+        description: Dashboards, logs, traces and alerts, signed in with Keycloak
+        links:
+          - {to: prometheus, label: metrics, kind: telemetry}
+          - {to: loki, label: logs, kind: telemetry}
+          - {to: tempo, label: traces, kind: telemetry}
+          - {to: keycloak, label: sign-in, kind: sign-in}
+      node-exporter:
+        label: node-exporter
+        kind: observability
+        description: Each server's CPU, memory, disks and network
+      kube-state-metrics:
+        label: kube-state-metrics
+        kind: observability
+        description: The state of every Kubernetes object
   loki:
     namespace: monitoring
     wave: 0
+    map:
+      loki:
+        label: Loki
+        kind: observability
+        description: Logs of every pod and server, and the cluster's events
   tempo:
     namespace: monitoring
     wave: 0
+    map:
+      tempo:
+        label: Tempo
+        kind: observability
+        description: Traces of every request
   prometheus-blackbox-exporter:
     namespace: monitoring
     wave: 0
+    map:
+      blackbox:
+        label: Blackbox exporter
+        kind: observability
+        description: Probes the homelab's addresses from inside
   observability:
     namespace: monitoring
     wave: 5
@@ -70,41 +168,119 @@ components:
   k8s-monitoring:
     namespace: telemetry
     wave: 5
+    map:
+      alloy-logs:
+        label: Alloy logs
+        kind: observability
+        description: Runs on every server and reads the logs of its pods and of the server
+        links:
+          - {to: loki, label: logs, kind: telemetry}
+      alloy-receiver:
+        label: Alloy receiver
+        kind: observability
+        description: Receives the apps' traces, metrics and logs over OTLP
+        links:
+          - {to: tempo, label: traces, kind: telemetry}
+          - {to: prometheus, label: metrics, kind: telemetry}
+          - {to: loki, label: logs, kind: telemetry}
+      alloy-singleton:
+        label: Alloy events
+        kind: observability
+        description: Collects the cluster's events
+        links:
+          - {to: loki, label: events, kind: telemetry}
   openbao-backup:
     namespace: openbao
     wave: 5
     chart: local
+    map:
+      openbao-backup:
+        label: OpenBao backup
+        kind: platform
+        description: A daily snapshot of OpenBao, kept off the cluster
+        links:
+          - {to: openbao, label: snapshot, kind: secret}
+          - {to: garage, label: uploads, kind: data}
   cloudnative-pg:
     namespace: cnpg-system
     wave: 0
+    map:
+      cloudnative-pg:
+        label: CloudNativePG
+        kind: platform
+        description: Runs PostgreSQL and its backups, with the Barman plugin
+        links:
+          - {to: postgres, label: runs, kind: runs}
   plugin-barman-cloud:
     namespace: cnpg-system
     wave: 2
   strimzi-kafka-operator:
     namespace: kafka
     wave: 0
+    map:
+      strimzi:
+        label: Strimzi
+        kind: platform
+        description: Runs Kafka, its topics and its users
+        links:
+          - {to: kafka, label: runs, kind: runs}
   postgres:
     namespace: databases
     wave: 5
     keepOnDelete: true
     chart: local
+    map:
+      postgres:
+        label: PostgreSQL
+        kind: data
+        description: One cluster, one database per service
+        links:
+          - {to: garage, label: backups, kind: data}
   kafka:
     namespace: kafka
     wave: 5
     keepOnDelete: true
     chart: local
+    map:
+      kafka:
+        label: Kafka
+        kind: data
+        description: The topics between the services
   keycloak:
     namespace: identity
     wave: 10
     chart: local
+    map:
+      keycloak:
+        label: Keycloak
+        kind: platform
+        description: Accounts, groups and roles; signs every sign-in and every service token
   llm:
     namespace: llm
     wave: 10
     chart: local
+    map:
+      llm:
+        label: llama-swap
+        kind: tool
+        description: The local models, loaded on demand
   mcp:
     namespace: llm
     wave: 15
     chart: local
+    map:
+      grafana-mcp:
+        label: grafana-mcp
+        kind: tool
+        description: Dashboards, metrics, logs and traces as tools
+        links:
+          - {to: grafana, label: queries}
+      postgres-mcp:
+        label: postgres-mcp
+        kind: tool
+        description: SQL as tools, read only
+        links:
+          - {to: postgres/kitchen-atelier, label: reads, kind: data}
   portal:
     namespace: apps
     wave: 15
@@ -113,23 +289,69 @@ components:
     namespace: apps
     wave: 15
     chart: local
+    map:
+      agent-llm-keys:
+        label: agent-llm-keys
+        kind: platform
+        description: Generates the LLM gateway's keys and those of its clients, with no pod
+        links:
+          - {to: openbao, label: keys, kind: secret}
   kafka-ui:
     namespace: kafka
     wave: 15
+    map:
+      kafka-ui:
+        label: Kafka UI
+        kind: ui
+        description: Topics, messages and consumer groups, read only
+        links:
+          - {to: kafka, label: reads, kind: data}
+          - {to: keycloak, label: sign-in, kind: sign-in}
   headlamp:
     namespace: headlamp
     wave: 15
+    map:
+      headlamp:
+        label: Headlamp
+        kind: ui
+        description: Workloads, logs and events, acting as you
+        links:
+          - {to: keycloak, label: sign-in, kind: sign-in}
   consoles:
     namespace: consoles
     wave: 15
     chart: local
+    map:
+      consoles:
+        label: Consoles
+        kind: ui
+        description: The admins' doors to the UIs that have no sign-in of their own
+        links:
+          - {to: keycloak, label: sign-in, kind: sign-in}
   chat:
     namespace: chat
     wave: 15
     chart: local
+    map:
+      models-sync:
+        label: Open WebUI menus
+        kind: app
+        description: A job that writes the agents' Model and Thinking menus and the chat filters, from the LLM gateway
+        links:
+          - {to: agent-llm, label: model list}
+          - {to: open-webui, label: menus and filters}
   open-webui:
     namespace: chat
     wave: 20
+    map:
+      open-webui:
+        label: Open WebUI
+        kind: ui
+        description: The chat, signed in with Keycloak
+        links:
+          - {to: chat-bridge, label: /v1/chat/completions}
+          - {to: agent-llm, label: speech}
+          - {to: keycloak, label: sign-in, kind: sign-in}
 consoles:
   prometheus:
     namespace: monitoring
@@ -142,6 +364,7 @@ consoles:
   alloy:
     namespace: telemetry
     service: k8s-monitoring-alloy-singleton
+    node: alloy-singleton
     port: 12345
   alloy-receiver:
     namespace: telemetry
@@ -155,6 +378,7 @@ consoles:
     namespace: apps
     service: agent-llm
     port: 80
+    node: agent-llm
 apps:
   homelab-ui:
     kind: ui
@@ -214,20 +438,44 @@ apps:
       groups:
         - notification-service
     secrets: true
+    map:
+      notification-service:
+        links:
+          - {to: slack, label: messages, kind: delivery}
+          - {to: email, label: emails, kind: delivery}
   kitchen-atelier:
     description: Recipes, ingredients and nutrition
     path: /api/kitchen
     role: app:kitchen
     database: true
   agent-llm:
-    kind: platform
+    kind: tool
     description: The LLM gateway, one OpenAI-compatible address for every model, with fallbacks and thinking on demand
     database: true
+    map:
+      agent-llm:
+        api: /v1/chat/completions
+        links:
+          - {to: nvidia, label: chat completions}
+          - {to: groq, label: chat completions}
+          - {to: google, label: "chat completions, speech"}
+          - {to: llm, label: local models}
+      agent-llm-clients:
+        label: LLM client keys
+        kind: tool
+        description: A job that registers the agents' and Open WebUI's keys in the gateway
+        links:
+          - {to: agent-llm, label: registers keys}
   agent-toolbox:
     kind: tool
     description: The tools the agents call
     path: /api/toolbox
     role: tool:use
+    map:
+      agent-toolbox:
+        links:
+          - {to: grafana-mcp, label: tools}
+          - {to: postgres-mcp, label: tools}
   agent-supervisor:
     chart: agent-runtime
     kind: agent
@@ -326,36 +574,48 @@ apps:
       env:
         AGENT: travel
     secrets: llm-client
-serviceMap:
-  nodes:
-    open-webui:
-      label: Open WebUI
-      kind: ui
-      description: The chat, signed in with Keycloak
-    keycloak:
-      label: Keycloak
-      kind: platform
-      description: Accounts, groups and roles; signs every call
-    postgres:
-      label: PostgreSQL
-      kind: data
-      description: One database per app
-    kafka:
-      label: Kafka
-      kind: data
-      description: Topics between the apps
-    llm:
-      label: llama-swap
-      kind: platform
-      description: The local models
-    mcp:
-      label: MCP servers
-      kind: tool
-      description: Grafana and PostgreSQL, for the toolbox
-  edges:
-    - {from: open-webui, to: chat-bridge, label: /v1/chat/completions}
-    - {from: open-webui, to: keycloak, label: sign-in}
-    - {from: homelab-ui, to: keycloak, label: sign-in}
-    - {from: agent-toolbox, to: mcp, label: tools}
-    - {from: agent-llm, to: llm, label: local models}
-    - {from: open-webui, to: agent-llm, label: speech, model menu}
+databases:
+  - name: keycloak
+    namespace: identity
+  - name: open-webui
+    namespace: chat
+    extensions:
+      - vector
+  - name: mcp
+    namespace: llm
+    connectTo: kitchen_atelier
+    inRoles:
+      - pg_read_all_data
+      - pg_monitor
+map:
+  consoles: consoles
+  databases: postgres
+  topics: kafka
+  identity: keycloak
+  secrets: openbao
+  telemetry: alloy-receiver
+  outside:
+    github:
+      label: GitHub
+      description: The repositories, their CI and the images
+    nvidia:
+      label: NVIDIA NIM
+      description: Hosted models
+    groq:
+      label: Groq
+      description: Hosted models
+    google:
+      label: Google Gemini
+      description: Hosted models and speech
+    slack:
+      label: Slack
+      description: Alerts and notifications
+    email:
+      label: Email
+      description: Critical alerts and notifications, over SMTP
+    healthchecks:
+      label: Healthchecks
+      description: Alarms when the alerting heartbeat stops
+    garage:
+      label: Garage
+      description: The object store off the cluster, for the backups

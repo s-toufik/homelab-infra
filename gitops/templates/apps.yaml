@@ -31,7 +31,7 @@ spec:
     helm:
       releaseName: {{ $name }}
       valuesObject:
-        {{- $values := tpl (toYaml ($app.values | default dict)) (dict "site" $.Values.site "apps" $.Values.apps "serviceMap" $.Values.serviceMap "Template" $.Template) | fromYaml }}
+        {{- $values := tpl (toYaml ($app.values | default dict)) (dict "site" $.Values.site "apps" $.Values.apps "components" $.Values.components "consoles" $.Values.consoles "databases" $.Values.databases "map" $.Values.map "Template" $.Template) | fromYaml }}
         {{- $_ := set $values "global" (dict "site" $.Values.site "cluster" "homelab" "app" (omit $app "chart" "values" "kind" "description" "calls")) }}
         {{- toYaml $values | nindent 8 }}
   syncPolicy:
